@@ -1,109 +1,206 @@
 import * as THREE from 'three';
-import { ROOM_W, inside, box, door } from './utils.js';
+import { ROOM } from './utils.js';
+import { BACK, FRONT, LEFT, RIGHT, TOP, HW, HL, outOf, cutPart, shapePart, pxRoom, loadWalls } from './walls.js';
 
-// window opening on the front wall, in the window's own coordinates: seen from inside the room,
-// x goes to the right and y up. Measured on the drawing fenêtre.png, so ink and drawn panes are the same size
-// The whole window stays within 3 cm of the wall (z 2.46–2.5): the normal camera cuts away everything past z 2.45
-export const WINDOW = { left: -0.342, middle: 0.026, right: 0.419, bottom: 0.946, top: 2.246, z: 2.49 };
+const ellipse = (cu, cv, ru, rv, n = 32) =>
+  Array.from({ length: n }, (_, i) => [cu + ru * Math.cos(2 * Math.PI * i / n), cv + rv * Math.sin(2 * Math.PI * i / n)]);
+const halfEllipse = (cu, cv, ru, rv, n = 14) =>
+  Array.from({ length: n + 1 }, (_, i) => [cu + ru * Math.cos(Math.PI * i / n), cv - rv * Math.sin(Math.PI * i / n)]);
 
-/* ---------- one room (4 × 3 × 5 m) ---------- */
+const FURNITURE = [
+  { id: 'sofa', views: 'brt', from: TOP, parts: [
+    [2200, 3340, 3440, 3493, 0, 1.05],
+    [2200, 2880, 2390, 3340, 0, 0.68],
+    [3280, 2880, 3440, 3340, 0, 0.68],
+    [2390, 2880, 3280, 3340, 0, 0.50]] },
+  { id: 'bed', views: 'ft', from: TOP, parts: [
+    [1145, 4, 2305, 48, 0, 0.89],
+    [1145, 48, 2305, 1450, 0, 0.50],
+    [1200, 1440, 2260, 1555, 0, 0.56],
+    [1100, 1420, 1220, 1540, 0, 0.64],
+    [2230, 1470, 2370, 1610, 0, 0.64]] },
+  { id: 'bed', views: 'ft', from: TOP, depth: [0.50, 0.66], outline: ellipse(1485, 175, 195, 105) },
+  { id: 'bed', views: 'ft', from: TOP, depth: [0.50, 0.66], outline: ellipse(1898, 185, 205, 95) },
+  { id: 'desk', views: 'blt', from: LEFT, parts: [
+    [55, 1805, 1068, 1905, 1.25, HW],
+    [150, 1905, 960, 2050, 1.30, 2.206],
+    [150, 1905, 205, 2423, 1.25, 1.33], [150, 1905, 205, 2423, 2.176, HW],
+    [905, 1905, 962, 2423, 1.25, 1.33], [905, 1905, 962, 2423, 2.176, HW]] },
+  { id: 'plant', views: 'l', from: LEFT, depth: [1.19, 1.25],
+    outline: [[515, 1895], [625, 1895], [650, 2000], [700, 2150], [715, 2300], [712, 2423], [520, 2423], [505, 2250], [505, 2050]] },
+  { id: 'chest', views: 'frt', from: FRONT, parts: [
+    [2320, 1760, 3465, 1822, 1.61, HL],
+    [2335, 1822, 3452, 2465, 1.65, HL],
+    [2875, 1965, 2925, 2010, 1.62, 1.65], [2928, 2212, 2978, 2258, 1.62, 1.65]] },
+  { id: 'clock', views: 'frt', from: FRONT, depth: [2.08, 2.226],
+    outline: [[2780, 1765], [2815, 1740], [2845, 1715], [2865, 1680], [2868, 1640], [2860, 1610], [2840, 1590], [2815, 1568],
+              [2798, 1535], [2790, 1495], [2795, 1450], [2815, 1418], [2850, 1398], [2900, 1390], [2950, 1392], [3000, 1402],
+              [3040, 1430], [3062, 1470], [3066, 1515], [3055, 1555], [3030, 1585], [3005, 1605], [2998, 1640], [3002, 1675],
+              [3022, 1710], [3055, 1740], [3095, 1765]] },
+  { id: 'sofa', views: 'brt', from: BACK, depth: [-2.05, -1.91],
+    outline: [[200, 2060], [186, 1960], [190, 1880], [228, 1822], [285, 1800], [365, 1806], [432, 1832], [480, 1880], [496, 1960], [490, 2060]] },
+  { id: 'sofa', views: 'brt', from: BACK, depth: [-2.05, -1.91], outline: halfEllipse(1025, 2060, 185, 262) },
+  { id: 'window', wall: BACK, from: BACK, parts: [
+    [1300, 700, 2200, 1445, ...outOf(BACK, 0.03)],
+    [1150, 615, 1330, 1545, ...outOf(BACK, 0.08)],
+    [2160, 630, 2330, 1495, ...outOf(BACK, 0.08)]] },
+  { id: 'frame', wall: LEFT, from: LEFT, parts: [[440, 1124, 746, 1475, ...outOf(LEFT, 0.03)]] },
+];
+
+const SOFT = 40;
+const MASKS = [
+  [BACK, 1290, 1590, 1480, 2600, 1060, 0, SOFT, SOFT, SOFT, 0],
+  [BACK, 2600, 1670, 3560, 2600, -860, 0, SOFT, SOFT, 0, 0],
+  [FRONT, 2740, 1330, 3140, 1752, -800, -1240, SOFT, SOFT, SOFT, 0],
+  [LEFT, 55, 1750, 1140, 2405, 160, -1620, 0, SOFT, SOFT, 0],
+  [RIGHT, 2630, 1580, 2920, 2600, -420, 0, SOFT, SOFT, SOFT, 0],
+  [RIGHT, 48, 1330, 195, 1680, 120, -460, 0, SOFT, SOFT, 0],
+  [TOP, 1080, 20, 2390, 1660, -340, 1620, SOFT, 0, SOFT, SOFT],
+  [TOP, 2370, 20, 3452, 565, -840, 1600, SOFT, 0, 0, SOFT],
+  [TOP, 2135, 2825, 3420, 3478, -120, -660, SOFT, SOFT, 0, 0],
+  [TOP, 25, 2325, 835, 3478, 280, -1440, 0, SOFT, SOFT, 0],
+];
+
+const DOORS = [
+  { name: 'antichambre', wall: FRONT, leaves: [
+    { rect: [504, 990, 1206, 2465], handle: [615, 1805, 786, 1902], hinge: 'right' }] },
+  { name: 'grete', wall: LEFT, leaves: [
+    { rect: [1196, 1020, 1830, 2423], handle: [1280, 1840, 1445, 1910], hinge: 'right' }] },
+  { name: 'salon', wall: RIGHT, leaves: [
+    { rect: [965, 945, 1555, 2363], handle: [1324, 1740, 1480, 1780], hinge: 'left' },
+    { rect: [1555, 945, 2190, 2363], handle: [1630, 1740, 1774, 1780], fixed: true }] },
+];
+const LEAF_DEPTH = 0.035, HANDLE_DEPTH = 0.07, HOLE_COLOR = 0x0b0b0b;
+
+const VIEW_DIRECTIONS = { b: [0, 0, -1], l: [1, 0, 0], f: [0, 0, 1], r: [-1, 0, 0], t: [0, -1, 0] };
+const WALL_TURN = { [BACK]: 0, [FRONT]: Math.PI, [LEFT]: -Math.PI / 2, [RIGHT]: Math.PI / 2 };
+const IDENTITY = new THREE.Matrix4();
+
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+function onWall(k, along, y){
+  if (k === BACK) return new THREE.Vector3(along, y, -HL);
+  if (k === FRONT) return new THREE.Vector3(along, y, HL);
+  if (k === LEFT) return new THREE.Vector3(HW, y, along);
+  return new THREE.Vector3(-HW, y, along);
+}
+
+const eye = new THREE.Vector3(), look = new THREE.Vector3();
+
 export class Room {
-  constructor(index, scene){
-    this.index = index;                  // -1 (left), 0 (middle), 1 (right)
-    this.group = new THREE.Group();      // holds everything in this room
-    this.group.position.x = index * ROOM_W;
-    this.objects = {};                   // furniture groups by name: bed, chest, clock, desk, frame, sofa, window
-    this.doors = [];                     // door groups of this room
+  constructor(scene, { anisotropy = 1 } = {}){
+    this.group = new THREE.Group();
+    this.group.rotation.y = Math.PI;
     scene.add(this.group);
+    this.group.updateMatrixWorld(true);
+    this.toRoom = this.group.quaternion.clone().invert();
+    this.objects = {};
+    this.doors = [];
+    this.doorsByName = {};
+    this.pieces = [];
+    this.walls = loadWalls(MASKS, anisotropy);
+    this.ready = this.walls.ready;
     this.build();
   }
 
-  // an empty group for one piece of furniture, so sequences can move / fade / click it as a whole
-  addObject(name){
-    const g = new THREE.Group();
-    g.name = name;
-    this.group.add(g);
-    this.objects[name] = g;
-    return g;
-  }
-
-  addDoor(to, x, z, angle){
-    this.doors.push(door(this.group, to, x, z, angle));
-  }
-
   build(){
-    const room_group = this.group;
+    const shellGeo = new THREE.BoxGeometry(ROOM.W, ROOM.H, ROOM.L).translate(0, ROOM.H / 2, 0);
+    this.shell = new THREE.Mesh(shellGeo, this.walls.material({ isRoom: { value: 1 } }, THREE.BackSide));
+    this.group.add(this.shell);
 
-    // walls, floor, ceiling
-    this.shell = box(room_group, 4, 3, 5, 0, 1.5, 0, inside);
+    for (const item of FURNITURE) this.addFurniture(item);
+    for (const door of DOORS) this.addDoor(door);
+  }
 
-    // bed
-    const bed = this.addObject('bed');
-    box(bed, 1, 0.22, 2, 0.2, 0.36, -1.5);
-    box(bed, 1, 0.95, 0.06, 0.2, 0.48, -2.47);
-    for (const [x, z] of [[-0.25,-0.6],[0.65,-0.6],[-0.25,-2.4],[0.65,-2.4]]) box(bed, 0.08, 0.26, 0.08, x, 0.13, z);
+  place(parent, parentToRoom, k, part, vis){
+    const geo = part.geo.applyMatrix4(parentToRoom.clone().invert());
+    geo.computeBoundingBox();
+    const center = geo.boundingBox.getCenter(new THREE.Vector3());
+    geo.translate(-center.x, -center.y, -center.z);
+    const material = this.walls.partMaterial(k, part, vis);
+    material.uniforms.rest.value.multiplyMatrices(parentToRoom, new THREE.Matrix4().makeTranslation(center.x, center.y, center.z));
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.position.copy(center);
+    parent.add(mesh);
+    this.walls.trace(mesh, k, part);
+    return mesh;
+  }
 
-    // chest of drawers
-    const chest = this.addObject('chest');
-    box(chest, 0.75, 0.82, 0.45, 1.25, 0.41, -2.25);
-    for (const y of [0.17, 0.41, 0.65]){ box(chest, 0.65, 0.19, 0.02, 1.25, y, -2.02); box(chest, 0.04, 0.04, 0.03, 1.25, y, -2.0); }
+  addFurniture({ id, views = '', wall, from, parts, outline, depth }){
+    if (!this.objects[id]){
+      const group = new THREE.Group();
+      group.name = id;
+      this.group.add(group);
+      this.objects[id] = group;
+    }
+    const vis = { value: 1 };
+    const cut = parts ? parts.map(p => cutPart(from, p)) : [shapePart(from, outline, depth)];
+    const meshes = cut.map(part => this.place(this.objects[id], IDENTITY, from, part, vis));
+    this.pieces.push({ views, wall, vis, meshes });
+  }
 
-    // clock (on the chest)
-    box(this.addObject('clock'), 0.16, 0.16, 0.08, 1.1, 0.9, -2.3);
+  addDoor({ name, wall: k, leaves }){
+    const corners = leaves.flatMap(({ rect }) => [pxRoom(k, rect[0], rect[1]), pxRoom(k, rect[2], rect[3])]);
+    const along = corners.map(c => c[0]), heights = corners.map(c => c[1]);
+    const from = Math.min(...along), to = Math.max(...along), height = Math.max(...heights);
 
-    // doors: back wall, then left/right walls (none on the outer walls of the end rooms)
-    this.addDoor(null, -0.7, -2.48, 0);
-    if (this.index > -1) this.addDoor(this.index - 1, -1.98, 0.15,  Math.PI / 2);
-    if (this.index <  1) this.addDoor(this.index + 1,  1.98, 0.15, -Math.PI / 2);
+    const door = new THREE.Group();
+    door.name = name;
+    door.position.copy(onWall(k, (from + to) / 2, 0));
+    door.rotation.y = WALL_TURN[k];
+    door.updateMatrix();
+    this.group.add(door);
+    const doorToRoom = door.matrix.clone();
 
-    // desk (left wall)
-    const desk = this.addObject('desk');
-    box(desk, 0.75, 0.05, 1.45, -1.55, 0.76, 1.25);
-    for (const [x, z] of [[-1.88,0.58],[-1.22,0.58],[-1.88,1.92],[-1.22,1.92]]) box(desk, 0.06, 0.74, 0.06, x, 0.37, z);
+    const hole = new THREE.Mesh(new THREE.PlaneGeometry(to - from, height), new THREE.MeshBasicMaterial({ color: HOLE_COLOR }));
+    hole.position.set(0, height / 2, 0.002);
+    door.add(hole);
 
-    // picture frame (left wall)
-    const frame = this.addObject('frame');
-    box(frame, 0.04, 0.62, 0.5, -1.97, 1.9, -0.9);
-    box(frame, 0.02, 0.44, 0.32, -1.95, 1.9, -0.9);
+    const vis = { value: 1 };
+    let hinge = null, handle = null, swing = 1;
+    for (const leaf of leaves){
+      const panel = cutPart(k, [...leaf.rect, ...outOf(k, LEAF_DEPTH)]);
+      const knob = cutPart(k, [...leaf.handle, ...outOf(k, HANDLE_DEPTH)]);
+      let parent = door, parentToRoom = doorToRoom;
+      if (!leaf.fixed){
+        const span = panel.geo.clone().applyMatrix4(doorToRoom.clone().invert());
+        span.computeBoundingBox();
+        hinge = new THREE.Group();
+        hinge.position.x = leaf.hinge === 'left' ? span.boundingBox.min.x : span.boundingBox.max.x;
+        hinge.updateMatrix();
+        door.add(hinge);
+        swing = leaf.hinge === 'left' ? 1 : -1;
+        parent = hinge;
+        parentToRoom = doorToRoom.clone().multiply(hinge.matrix);
+      }
+      this.place(parent, parentToRoom, k, panel, vis);
+      const knobMesh = this.place(parent, parentToRoom, k, knob, vis);
+      if (!leaf.fixed) handle = knobMesh;
+    }
 
-    // sofa (front right), on short legs: there's a 15 cm gap underneath to hide in
-    const sofa = this.addObject('sofa');
-    box(sofa, 1, 0.27, 1.55, 1.45, 0.285, 1.62);     // seat
-    box(sofa, 0.18, 0.75, 1.55, 1.9, 0.525, 1.62);   // back
-    box(sofa, 1, 0.45, 0.14, 1.45, 0.375, 0.86);     // armrest
-    box(sofa, 0.85, 0.08, 1.35, 1.4, 0.46, 1.65);    // throw
-    for (const [x, z] of [[1,0.85],[1.9,0.85],[1,2.35],[1.9,2.35]]) box(sofa, 0.05, 0.15, 0.05, x, 0.075, z);   // legs
+    door.userData = { name, hinge, hole, handle, swing, width: to - from, height, wall: k };
+    this.doors.push(door);
+    this.doorsByName[name] = door;
+    this.pieces.push({ wall: k, vis, meshes: [door] });
+  }
 
-    // window (front wall, behind the viewer: never visible from the normal camera):
-    // a frame, two panes on hinges that open into the room, and daylight behind them.
-    // The group is turned to face into the room, so inside it x goes to the right as seen from inside
-    const win = this.addObject('window');
-    win.position.z = WINDOW.z;
-    win.rotation.y = Math.PI;
-    const { left, middle, right, bottom, top } = WINDOW;
-    const w = right - left, h = top - bottom, cx = (left + right) / 2, cy = (bottom + top) / 2;
-    // (inside this group, +z points into the room; z 0 is 1 cm in front of the wall)
-    box(win, 0.05, h + 0.1, 0.016, left - 0.025, cy, 0.004);     // frame: left
-    box(win, 0.05, h + 0.1, 0.016, right + 0.025, cy, 0.004);    //        right
-    box(win, w + 0.1, 0.05, 0.016, cx, top + 0.025, 0.004);      //        top
-    box(win, w + 0.16, 0.05, 0.03, cx, bottom - 0.025, 0.012);   //        sill
+  update(camera){
+    const p = this.group.worldToLocal(eye.copy(camera.position));
+    const outside = Math.hypot(
+      Math.max(Math.abs(p.x) - HW, 0),
+      Math.max(p.y - ROOM.H, -p.y, 0),
+      Math.max(Math.abs(p.z) - HL, 0));
+    const out = smooth(0.3, 2.0, outside);
+    look.set(0, 0, -1).applyQuaternion(camera.quaternion).applyQuaternion(this.toRoom);
+    const weights = Object.entries(VIEW_DIRECTIONS).map(([key, f]) => [key, Math.max(0, look.x * f[0] + look.y * f[1] + look.z * f[2]) ** 6]);
+    const sum = weights.reduce((s, [, w]) => s + w, 0) || 1;
+    const inside = { [BACK]: p.z > -HL, [FRONT]: p.z < HL, [LEFT]: p.x < HW, [RIGHT]: p.x > -HW };
 
-    const daylight = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: 0xfffffb }));
-    daylight.position.set(cx, cy, -0.007);                       // between the panes and the wall
-    daylight.raycast = () => {};
-    win.add(daylight);
-
-    // a pane hangs on a hinge at hingeX and reaches toX; open it with hinge.rotation.y = hinge.userData.dir * angle
-    const pane = (hingeX, toX, dir) => {
-      const hinge = new THREE.Group();
-      hinge.position.set(hingeX, 0, 0.004);
-      hinge.userData.dir = dir;
-      const pw = toX - hingeX;
-      box(hinge, Math.abs(pw), h, 0.012, pw / 2, cy, 0);
-      for (const k of [1 / 3, 2 / 3]) box(hinge, Math.abs(pw), 0.025, 0.016, pw / 2, bottom + h * k, 0);   // glazing bars
-      win.add(hinge);
-      return hinge;
-    };
-    win.userData.panes = [pane(left, middle, -1), pane(right, middle, 1)];
+    for (const piece of this.pieces){
+      const hidden = weights.reduce((s, [key, w]) => s + (piece.views?.includes(key) ? 0 : w / sum), 0);
+      const v = piece.wall !== undefined ? (inside[piece.wall] ? 1 : 0) : 1 - out * hidden;
+      piece.vis.value = v;
+      for (const mesh of piece.meshes) mesh.visible = v > 0.01;
+    }
   }
 }

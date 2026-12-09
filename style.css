@@ -3,37 +3,47 @@ html, body {
   height: 100%;
   overflow: hidden;
   background: #f3f3f0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 canvas {
   display: block;
 }
 
-/* text placed over the 3D view (positioned from JS) */
 .label {
   position: fixed;
-  transform: translate(-50%, -100%);   /* centred, sitting just above its point */
+  z-index: 2;
+  transform: translate(-50%, -100%);
+  width: max-content;
+  max-width: min(420px, 70vw);
+  text-align: center;
   pointer-events: none;
   font: italic 18px Georgia, serif;
   color: #141414;
-  white-space: nowrap;
-  text-shadow: 0 0 6px #f3f3f0, 0 0 2px #f3f3f0;   /* light paper halo, readable over the charcoal */
+  text-shadow: 0 0 6px #f3f3f0, 0 0 2px #f3f3f0;
 }
 .label:empty {
   display: none;
 }
+.label.muffled {
+  text-shadow: none;
+}
 
-/* full-screen black, faded from JS */
 .overlay {
   position: fixed;
+  z-index: 1;
   inset: 0;
   background: #000;
   pointer-events: none;
 }
 
-/* subtitle at the bottom (Gregor's inner voice), fades in when .on is added */
 .subtitle {
   position: fixed;
+  z-index: 2;
   left: 50%;
   bottom: 10%;
   transform: translateX(-50%);
@@ -43,27 +53,26 @@ canvas {
   pointer-events: none;
   font: italic 22px Georgia, serif;
   color: #141414;
-  text-shadow: 0 0 6px #f3f3f0, 0 0 2px #f3f3f0;   /* very light paper halo, readable over lines */
+  text-shadow: 0 0 6px #f3f3f0, 0 0 2px #f3f3f0;
   opacity: 0;
   transition: opacity 1.2s;
 }
 .subtitle.on {
   opacity: 1;
 }
-/* letters typed one by one (ui.js) */
-.subtitle .ch {
+.ch {
   opacity: 0;
   transition: opacity .15s;
 }
-.subtitle .ch.shown {
+.ch.shown {
   opacity: 1;
 }
 
-/* info card attached to an object */
 .card {
   position: fixed;
-  transform: translate(16px, -100%);   /* up and to the right of its point */
-  max-width: 300px;
+  z-index: 2;
+  transform: translate(16px, -100%);
+  max-width: min(300px, 70vw);
   padding: 12px 14px;
   background: #f3f3f0;
   border: 1px solid #141414;
@@ -78,9 +87,9 @@ canvas {
   margin: 0;
 }
 
-/* "Toc toc." next to a door: shakes, then fades (restart by re-adding .on) */
 .knock {
   position: fixed;
+  z-index: 2;
   transform: translate(-50%, -100%);
   pointer-events: none;
   font: bold 30px Georgia, serif;
@@ -101,35 +110,28 @@ canvas {
   100% { opacity: 0; transform: translate(-50%, -100%); }
 }
 
-/* iris: black closing in from the borders of the screen; --r = radius of the clear circle (set from JS) */
+.reaction {
+  position: fixed;
+  z-index: 2;
+  transform: translate(-50%, -50%);
+  max-width: 60vw;
+  text-align: center;
+  pointer-events: none;
+  font: italic 24px Georgia, serif;
+  color: #fff;
+  text-shadow: 0 0 8px rgba(20, 20, 20, .85), 0 0 2px #141414;
+  opacity: 0;
+  transition: opacity .8s;
+}
+.reaction.on {
+  opacity: 1;
+}
+
 .iris {
   --r: 120vmax;
   position: fixed;
+  z-index: 1;
   inset: 0;
   pointer-events: none;
   background: radial-gradient(circle at 50% 50%, transparent var(--r), #000 calc(var(--r) + 15vmax));
-}
-
-/* letterbox: black bands sliding in from top and bottom */
-.band {
-  position: fixed;
-  left: 0;
-  right: 0;
-  height: 18vh;
-  background: #000;
-  pointer-events: none;
-  transition: transform 1.2s ease;
-}
-.band.top    { top: 0;    transform: translateY(-100%); }
-.band.bottom { bottom: 0; transform: translateY(100%); }
-.band.on     { transform: none; }
-
-/* tiny debug label, bottom left */
-.debug {
-  position: fixed;
-  left: 16px;
-  bottom: 12px;
-  pointer-events: none;
-  font: 11px ui-monospace, Menlo, monospace;
-  color: #141414;
 }
