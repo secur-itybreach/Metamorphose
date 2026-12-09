@@ -1,0 +1,135 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #f3f3f0;
+}
+
+canvas {
+  display: block;
+}
+
+/* text placed over the 3D view (positioned from JS) */
+.label {
+  position: fixed;
+  transform: translate(-50%, -100%);   /* centred, sitting just above its point */
+  pointer-events: none;
+  font: italic 18px Georgia, serif;
+  color: #141414;
+  white-space: nowrap;
+  text-shadow: 0 0 6px #f3f3f0, 0 0 2px #f3f3f0;   /* light paper halo, readable over the charcoal */
+}
+.label:empty {
+  display: none;
+}
+
+/* full-screen black, faded from JS */
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  pointer-events: none;
+}
+
+/* subtitle at the bottom (Gregor's inner voice), fades in when .on is added */
+.subtitle {
+  position: fixed;
+  left: 50%;
+  bottom: 10%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 80vw;
+  text-align: center;
+  pointer-events: none;
+  font: italic 22px Georgia, serif;
+  color: #141414;
+  text-shadow: 0 0 6px #f3f3f0, 0 0 2px #f3f3f0;   /* very light paper halo, readable over lines */
+  opacity: 0;
+  transition: opacity 1.2s;
+}
+.subtitle.on {
+  opacity: 1;
+}
+/* letters typed one by one (ui.js) */
+.subtitle .ch {
+  opacity: 0;
+  transition: opacity .15s;
+}
+.subtitle .ch.shown {
+  opacity: 1;
+}
+
+/* info card attached to an object */
+.card {
+  position: fixed;
+  transform: translate(16px, -100%);   /* up and to the right of its point */
+  max-width: 300px;
+  padding: 12px 14px;
+  background: #f3f3f0;
+  border: 1px solid #141414;
+  font: 15px/1.45 Georgia, serif;
+  color: #141414;
+}
+.card h3 {
+  margin: 0 0 6px;
+  font: italic 18px Georgia, serif;
+}
+.card p {
+  margin: 0;
+}
+
+/* "Toc toc." next to a door: shakes, then fades (restart by re-adding .on) */
+.knock {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  font: bold 30px Georgia, serif;
+  color: #141414;
+  white-space: nowrap;
+  opacity: 0;
+}
+.knock.on {
+  animation: knock 1.5s ease-out forwards;
+}
+@keyframes knock {
+  0%   { opacity: 0; }
+  8%   { opacity: 1; transform: translate(-50%, -100%) rotate(-3deg); }
+  16%  { transform: translate(calc(-50% + 3px), -100%) rotate(2deg); }
+  24%  { transform: translate(calc(-50% - 3px), -100%) rotate(-2deg); }
+  32%  { transform: translate(-50%, -100%) rotate(0); }
+  65%  { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -100%); }
+}
+
+/* iris: black closing in from the borders of the screen; --r = radius of the clear circle (set from JS) */
+.iris {
+  --r: 120vmax;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, transparent var(--r), #000 calc(var(--r) + 15vmax));
+}
+
+/* letterbox: black bands sliding in from top and bottom */
+.band {
+  position: fixed;
+  left: 0;
+  right: 0;
+  height: 18vh;
+  background: #000;
+  pointer-events: none;
+  transition: transform 1.2s ease;
+}
+.band.top    { top: 0;    transform: translateY(-100%); }
+.band.bottom { bottom: 0; transform: translateY(100%); }
+.band.on     { transform: none; }
+
+/* tiny debug label, bottom left */
+.debug {
+  position: fixed;
+  left: 16px;
+  bottom: 12px;
+  pointer-events: none;
+  font: 11px ui-monospace, Menlo, monospace;
+  color: #141414;
+}
