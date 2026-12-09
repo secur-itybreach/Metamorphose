@@ -1,4 +1,22 @@
-export const INK_COLOR = 0x141414, PAPER_COLOR = 0xf3f3f0, RED = 0xb3261e;
-export const ROOM = { W: 4.512, H: 3.2, L: 4.512 };
-export const CAM_DIST = 2.35, CAM_NEAR = CAM_DIST + 0.05;
-export const FRONT_WALL_CUT = ROOM.L / 2 - 0.05;
+export const ease = t => t * t * (3 - 2 * t);
+export const clamp01 = t => Math.min(1, Math.max(0, t));
+export const clock = () => performance.now() / 1000;
+export const wait = s => new Promise(done => setTimeout(done, s * 1000));
+
+export const animate = (s, fn, curve = ease) => new Promise(done => {
+  const t0 = clock();
+  (function step(){
+    const k = s > 0 ? clamp01((clock() - t0) / s) : 1;
+    fn(curve(k));
+    if (k < 1) requestAnimationFrame(step); else done();
+  })();
+});
+
+const frameFns = new Set();
+
+export function onFrame(fn){
+  frameFns.add(fn);
+  return () => frameFns.delete(fn);
+}
+
+export const runFrame = () => frameFns.forEach(fn => fn());

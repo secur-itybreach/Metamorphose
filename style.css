@@ -26,9 +26,6 @@ canvas {
   color: #141414;
   text-shadow: 0 0 6px #f3f3f0, 0 0 2px #f3f3f0;
 }
-.label:empty {
-  display: none;
-}
 .label.muffled {
   text-shadow: none;
 }
@@ -125,13 +122,4 @@ canvas {
 }
 .reaction.on {
   opacity: 1;
-}
-
-.iris {
-  --r: 120vmax;
-  position: fixed;
-  z-index: 1;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(circle at 50% 50%, transparent var(--r), #000 calc(var(--r) + 15vmax));
 }

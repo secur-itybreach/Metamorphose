@@ -1,7 +1,6 @@
-import { onFrame } from '../main.js';
+import { VIEWS, director } from '../scene/Camera.js';
 import { pointer, cursor } from '../input.js';
-import { VIEWS } from '../camera.js';
-import { clamp01 } from '../fx.js';
+import { clamp01, clock, onFrame } from '../utils.js';
 
 const GAIN      = 0.0004;
 const LOSE      = 0.002;
@@ -26,18 +25,18 @@ const mirrored = ({ pos, look, up }) => ({
 
 const thud = t => t < 0 || t >= THUD_TIME ? 0 : Math.cos(t * THUD_FREQ) * (1 - t / THUD_TIME) ** 2;
 
-export async function getUp(director){
+export async function getUp(){
   if (director.view !== 'lit') await director.to('lit', TO_BED_TIME);
   const owner = {};
   cursor(owner, 'ew-resize');
 
   return new Promise(done => {
     let push = 0, angle = 0, momentum = 0, dir = 0;
-    let last = performance.now() / 1000, lastPushAt = last, drop = null, thudAt = -Infinity, thudSize = 0;
+    let last = clock(), lastPushAt = last, drop = null, thudAt = -Infinity, thudSize = 0;
     const offPointer = pointer({ move: dx => push += dx });
 
     const offFrame = onFrame(() => {
-      const now = performance.now() / 1000;
+      const now = clock();
       const frames = Math.min(MAX_STEP, now - last) * REFERENCE_FPS;
       last = now;
 

@@ -1,10 +1,13 @@
 import * as THREE from 'three';
-import { onFrame, room, pick, camera } from '../main.js';
+import { room, pick } from '../scene/Room.js';
+import { camera, director } from '../scene/Camera.js';
 import { pointer, cursor, lastPointer } from '../input.js';
-import { makeCard, openCard, pin, topOf } from '../ui.js';
+import { showCard } from './Texts.js';
+import { clock, onFrame } from '../utils.js';
 
-const CARD_SHIFT = 16, CARD_MARGIN = 8;
-const FILL = 0.7, LIFT = 0.15, MIN_FOV = 12;
+const FILL = 0.7, LIFT = 0.15, MIN_FOV = 12, REMIND_AFTER = 10;
+
+const probe = new THREE.PerspectiveCamera(), corner = new THREE.Vector3();
 
 function inks(obj){
   const reds = [];
@@ -12,25 +15,18 @@ function inks(obj){
   return reds;
 }
 
-function tint(reds, on){
-  for (const red of reds) red.value = on ? 1 : 0;
-}
-
-const probe = new THREE.PerspectiveCamera(), corner = new THREE.Vector3();
-
 function visibleBox(obj){
-  const meshes = [];
-  obj.updateMatrixWorld(true);
-  obj.traverseVisible(o => { if (o.isMesh) meshes.push(o); });
   const box = new THREE.Box3(), part = new THREE.Box3();
-  for (const o of meshes){
+  obj.updateMatrixWorld(true);
+  obj.traverseVisible(o => {
+    if (!o.isMesh) return;
     if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
     box.union(part.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
-  }
+  });
   return box.isEmpty() ? box.setFromObject(obj) : box;
 }
 
-function framing(obj, zoom){
+function framing(obj){
   const box = visibleBox(obj);
   const look = box.getCenter(new THREE.Vector3());
   look.y += (box.max.y - box.min.y) * LIFT;
@@ -43,59 +39,46 @@ function framing(obj, zoom){
     const depth = Math.max(-corner.z, camera.near);
     reach = Math.max(reach, Math.abs(corner.y) / depth, Math.abs(corner.x) / (depth * camera.aspect));
   }
-  const fov = THREE.MathUtils.radToDeg(2 * Math.atan(reach / (FILL * zoom)));
+  const fov = THREE.MathUtils.radToDeg(2 * Math.atan(reach / FILL));
   return { look, fov: Math.max(MIN_FOV, Math.min(camera.fov, fov)) };
 }
 
-function placeCard(card, anchor){
-  pin(card, anchor);
-  const w = card.offsetWidth, h = card.offsetHeight;
-  const left = parseFloat(card.style.left), top = parseFloat(card.style.top);
-  card.style.left = Math.max(CARD_MARGIN - CARD_SHIFT, Math.min(innerWidth - CARD_SHIFT - w - CARD_MARGIN, left)) + 'px';
-  card.style.top  = Math.max(h + CARD_MARGIN, Math.min(innerHeight - CARD_MARGIN, top)) + 'px';
+function topOf(obj){
+  const b = new THREE.Box3().setFromObject(obj);
+  return new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y, (b.min.z + b.max.z) / 2);
 }
 
-export function inspect(director, id, info, { remindAfter = 10, zoom = 1 } = {}){
+export function inspect(id, info){
   const obj = room.objects[id];
   if (!obj) throw new Error('inspect: unknown object ' + id);
-  const item = inks(obj);
-  const card = makeCard();
-  const since = performance.now() / 1000;
-  const owner = {};
-  let stage = 'waiting', hovered = false;
+  const reds = inks(obj), tint = on => reds.forEach(red => red.value = on ? 1 : 0);
+  const since = clock(), owner = {};
+  let stage = 'waiting', hovered = false, card = null;
 
   return new Promise(done => {
-    const finish = () => {
-      offPointer();
-      offFrame();
-      card.remove();
-      tint(item, false);
-      cursor(owner, null);
-      done();
-    };
-
     const offPointer = pointer({ tap: e => {
       if (stage === 'reading'){
         stage = 'leaving';
-        card.hidden = true;
-        director.unfocus().then(finish);
+        offPointer();
+        offFrame();
+        card.remove();
+        director.unfocus().then(done);
         return;
       }
       if (stage !== 'waiting' || !pick(e, [obj])) return;
       stage = 'zooming';
-      tint(item, false);
-      const { look, fov } = framing(obj, zoom);
+      tint(false);
+      const { look, fov } = framing(obj);
       director.focusOn(look, fov).then(() => {
         stage = 'reading';
-        openCard(card, info);
-        placeCard(card, topOf(obj));
+        card = showCard(info, topOf(obj));
       });
     } });
 
     const offFrame = onFrame(() => {
       const over = stage === 'waiting' && lastPointer.inside && !!pick(lastPointer, [obj]);
       if (over !== hovered){ hovered = over; cursor(owner, over ? 'pointer' : null); }
-      if (stage === 'waiting' && performance.now() / 1000 - since > remindAfter) tint(item, true);
+      if (stage === 'waiting' && clock() - since > REMIND_AFTER) tint(true);
     });
   });
 }

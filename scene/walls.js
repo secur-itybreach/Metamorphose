@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { ROOM, PAPER_COLOR, INK_COLOR, RED } from './utils.js';
+import { ROOM, PAPER_COLOR, INK_COLOR, RED } from '../config.js';
 
 export const BACK = 0, FRONT = 1, LEFT = 2, RIGHT = 3, TOP = 4;
 export const HW = ROOM.W / 2, HL = ROOM.L / 2;
 
-const FOLDER = 'assets/assets-walls/';
+const FOLDER = 'assets/walls/';
 const DRAWINGS = [
   { file: 'Walls-back.JPG',  size: [3500, 2473], frame: [[39.3, 23.6], [3480, 22.2], [3472.9, 2451.1], [28.8, 2439.8]] },
   { file: 'Walls-front.JPG', size: [3500, 2485], frame: [[33.7, 29.6], [3469.6, 36.8], [3473.2, 2465.2], [41.3, 2465.4]] },

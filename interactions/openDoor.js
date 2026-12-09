@@ -1,6 +1,9 @@
 import * as THREE from 'three';
-import { onFrame, room, camera, hitAt } from '../main.js';
+import { room, hitAt } from '../scene/Room.js';
+import { camera, director } from '../scene/Camera.js';
+import { holdOpen } from '../systems/Doors.js';
 import { pointer, cursor, lastPointer } from '../input.js';
+import { clock, onFrame } from '../utils.js';
 
 const GRAB_RADIUS   = 0.3;
 const PX_PER_RADIAN = 280;
@@ -15,7 +18,7 @@ const REFERENCE_FPS = 60, MAX_STEP = 0.1;
 const VOID = new THREE.MeshBasicMaterial({ color: 0x000000 });
 const easeOut = k => 1 - (1 - k) ** 3;
 
-export function openDoor(doors, doorName, { onGrab } = {}){
+export function openDoor(doorName){
   const door = room.doorsByName[doorName];
   const { hinge, hole, handle } = door.userData;
   hole.material = VOID;
@@ -41,7 +44,7 @@ export function openDoor(doors, doorName, { onGrab } = {}){
     return !!o && hit.point.distanceTo(handle.getWorldPosition(knob)) < GRAB_RADIUS;
   };
 
-  let pull = 0, opening = 0, grabbing = false, swing = null, cursorKind = null, last = performance.now() / 1000;
+  let pull = 0, opening = 0, grabbing = false, swing = null, cursorKind = null, last = clock();
   const setCursor = kind => { if (kind !== cursorKind){ cursorKind = kind; cursor(owner, kind); } };
 
   return new Promise(done => {
@@ -50,7 +53,7 @@ export function openDoor(doors, doorName, { onGrab } = {}){
         const was = grabbing;
         grabbing = down && onHandle(e);
         if (grabbing) aimTowardHinge();
-        if (grabbing !== was) onGrab?.(grabbing);
+        if (grabbing !== was) director.holdGaze(grabbing);
       },
       move: (dx, dy) => {
         if (grabbing) pull = Math.max(0, pull + (dx * towardHinge.x + dy * towardHinge.y) / PX_PER_RADIAN);
@@ -58,13 +61,13 @@ export function openDoor(doors, doorName, { onGrab } = {}){
     });
 
     const offFrame = onFrame(() => {
-      const now = performance.now() / 1000;
+      const now = clock();
       const frames = Math.min(MAX_STEP, now - last) * REFERENCE_FPS;
       last = now;
 
       if (swing){
         const k = Math.min(1, (now - swing.at) / SWING_TIME);
-        doors.hold(doorName, swing.from + (SWING_OPEN - swing.from) * easeOut(k));
+        holdOpen(doorName, swing.from + (SWING_OPEN - swing.from) * easeOut(k));
         if (k === 1){ offFrame(); done(); }
         return;
       }
@@ -72,13 +75,13 @@ export function openDoor(doors, doorName, { onGrab } = {}){
       pull = grabbing ? pull * (1 - PUSH_BACK) ** frames : 0;
       opening += (pull * GIVE - opening) * (1 - (1 - FOLLOW) ** frames);
       const strain = grabbing ? STRAIN * Math.sin(now * STRAIN_FREQ) * Math.min(1, pull * 4) : 0;
-      doors.hold(doorName, Math.max(0, opening + strain));
+      holdOpen(doorName, Math.max(0, opening + strain));
       setCursor(grabbing ? 'grabbing' : lastPointer.inside && onHandle(lastPointer) ? 'grab' : null);
 
       if (opening >= YIELD_AT){
         swing = { from: opening, at: now };
         grabbing = false;
-        onGrab?.(false);
+        director.holdGaze(false);
         offPointer();
         setCursor(null);
       }

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { ROOM } from './utils.js';
+import { ROOM, PAPER_COLOR } from '../config.js';
+import { runFrame } from '../utils.js';
+import { camera } from './Camera.js';
 import { BACK, FRONT, LEFT, RIGHT, TOP, HW, HL, outOf, cutPart, shapePart, pxRoom, loadWalls } from './walls.js';
 
 const ellipse = (cu, cv, ru, rv, n = 32) =>
@@ -87,8 +89,8 @@ function onWall(k, along, y){
 
 const eye = new THREE.Vector3(), look = new THREE.Vector3();
 
-export class Room {
-  constructor(scene, { anisotropy = 1 } = {}){
+class Room {
+  constructor(scene, anisotropy){
     this.group = new THREE.Group();
     this.group.rotation.y = Math.PI;
     scene.add(this.group);
@@ -184,7 +186,7 @@ export class Room {
     this.pieces.push({ wall: k, vis, meshes: [door] });
   }
 
-  update(camera){
+  update(){
     const p = this.group.worldToLocal(eye.copy(camera.position));
     const outside = Math.hypot(
       Math.max(Math.abs(p.x) - HW, 0),
@@ -204,3 +206,39 @@ export class Room {
     }
   }
 }
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setClearColor(PAPER_COLOR);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+export const room = new Room(scene, renderer.capabilities.getMaxAnisotropy());
+
+const resize = () => renderer.setSize(innerWidth, innerHeight);
+addEventListener('resize', resize);
+resize();
+
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(), toCamera = new THREE.Vector3();
+const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+const pastNear = p => toCamera.copy(p).applyMatrix4(camera.matrixWorldInverse).z < -camera.near;
+
+export function hitAt(e){
+  ptr.set(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  return ray.intersectObject(room.group, true).find(h => shown(h.object) && pastNear(h.point)) || null;
+}
+
+export function pick(e, list){
+  for (let o = hitAt(e)?.object; o; o = o.parent) if (list.includes(o)) return o;
+  return null;
+}
+
+export const doorAt = e => pick(e, room.doors);
+
+(function loop(){
+  runFrame();
+  room.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+})();
