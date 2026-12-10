@@ -1,8 +1,15 @@
+:root {
+  --paper: #f3f3f0;
+  --ink: #141414;
+  --serif: Georgia, serif;
+  --halo: 0 0 6px var(--paper), 0 0 2px var(--paper);
+}
+
 html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #f3f3f0;
+  background: var(--paper);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -14,22 +21,6 @@ canvas {
   display: block;
 }
 
-.label {
-  position: fixed;
-  z-index: 2;
-  transform: translate(-50%, -100%);
-  width: max-content;
-  max-width: min(420px, 70vw);
-  text-align: center;
-  pointer-events: none;
-  font: italic 18px Georgia, serif;
-  color: #141414;
-  text-shadow: 0 0 6px #f3f3f0, 0 0 2px #f3f3f0;
-}
-.label.muffled {
-  text-shadow: none;
-}
-
 .overlay {
   position: fixed;
   z-index: 1;
@@ -38,19 +29,48 @@ canvas {
   pointer-events: none;
 }
 
-.subtitle {
+.label, .subtitle, .card, .knock, .reaction, .note {
   position: fixed;
   z-index: 2;
+  color: var(--ink);
+}
+
+.label, .note {
+  z-index: 0;
+}
+
+.label, .subtitle, .knock, .reaction, .note, .card.floating, .band, .debug {
+  pointer-events: none;
+}
+
+.label, .subtitle {
+  width: max-content;
+  text-align: center;
+  text-shadow: var(--halo);
+}
+
+.label {
+  transform: translate(-50%, -100%);
+  max-width: min(420px, 70vw);
+  font: italic 18px var(--serif);
+}
+.label.muffled {
+  text-shadow: none;
+}
+.voice {
+  opacity: 0;
+  transition: opacity .8s;
+}
+.voice.on {
+  opacity: 1;
+}
+
+.subtitle {
   left: 50%;
   bottom: 10%;
   transform: translateX(-50%);
-  width: max-content;
   max-width: 80vw;
-  text-align: center;
-  pointer-events: none;
-  font: italic 22px Georgia, serif;
-  color: #141414;
-  text-shadow: 0 0 6px #f3f3f0, 0 0 2px #f3f3f0;
+  font: italic 22px var(--serif);
   opacity: 0;
   transition: opacity 1.2s;
 }
@@ -66,31 +86,59 @@ canvas {
 }
 
 .card {
-  position: fixed;
-  z-index: 2;
   transform: translate(16px, -100%);
   max-width: min(300px, 70vw);
   padding: 12px 14px;
-  background: #f3f3f0;
-  border: 1px solid #141414;
-  font: 15px/1.45 Georgia, serif;
-  color: #141414;
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  font: 15px/1.45 var(--serif);
 }
 .card h3 {
   margin: 0 0 6px;
-  font: italic 18px Georgia, serif;
+  font: italic 18px var(--serif);
 }
 .card p {
   margin: 0;
 }
+.card.floating {
+  animation: appear .25s ease-out;
+}
+@keyframes appear {
+  from { opacity: 0; }
+}
+.note {
+  transform: translate(-50%, -50%);
+  font: 30px var(--serif);
+  text-shadow: var(--halo);
+  opacity: 0;
+}
+
+.band {
+  position: fixed;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  background: var(--ink);
+  transform: scaleY(0);
+  transition: transform 1.2s ease-in-out;
+}
+.band.top {
+  top: 0;
+  height: 24vh;
+  transform-origin: top;
+}
+.band.bottom {
+  bottom: 0;
+  height: 8vh;
+  transform-origin: bottom;
+}
+.band.on {
+  transform: scaleY(1);
+}
 
 .knock {
-  position: fixed;
-  z-index: 2;
   transform: translate(-50%, -100%);
-  pointer-events: none;
-  font: bold 30px Georgia, serif;
-  color: #141414;
+  font: bold 30px var(--serif);
   white-space: nowrap;
   opacity: 0;
 }
@@ -108,18 +156,27 @@ canvas {
 }
 
 .reaction {
-  position: fixed;
-  z-index: 2;
   transform: translate(-50%, -50%);
   max-width: 60vw;
   text-align: center;
-  pointer-events: none;
-  font: italic 24px Georgia, serif;
+  font: italic 24px var(--serif);
   color: #fff;
-  text-shadow: 0 0 8px rgba(20, 20, 20, .85), 0 0 2px #141414;
+  text-shadow: 0 0 8px rgba(20, 20, 20, .85), 0 0 2px var(--ink);
   opacity: 0;
   transition: opacity .8s;
 }
 .reaction.on {
   opacity: 1;
+}
+
+.debug {
+  position: fixed;
+  z-index: 3;
+  top: 8px;
+  left: 8px;
+  padding: 4px 8px;
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  font: 12px ui-monospace, Menlo, monospace;
+  color: var(--ink);
 }

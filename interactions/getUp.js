@@ -1,5 +1,7 @@
+import { REFERENCE_FPS } from '../config.js';
 import { VIEWS, director } from '../scene/Camera.js';
-import { pointer, cursor } from '../input.js';
+import { pointer, cursor } from '../systems/Input.js';
+import { onSkip } from '../systems/Debug.js';
 import { clamp01, clock, onFrame } from '../utils.js';
 
 const GAIN      = 0.0004;
@@ -11,7 +13,6 @@ const LEAN = 0.3, TURN = 0.4;
 const TO_BED_TIME = 1.5, FALL_TIME = 1.1;
 const BED_AXIS_X = VIEWS.lit.pos[0];
 
-const REFERENCE_FPS = 60, MAX_STEP = 0.1;
 const LET_GO    = 0.6;
 const LIFTED    = 0.25;
 const DROP_TIME = 0.3;
@@ -32,13 +33,12 @@ export async function getUp(){
 
   return new Promise(done => {
     let push = 0, angle = 0, momentum = 0, dir = 0;
-    let last = clock(), lastPushAt = last, drop = null, thudAt = -Infinity, thudSize = 0;
+    let lastPushAt = clock(), drop = null, thudAt = -Infinity, thudSize = 0, skipped = false;
     const offPointer = pointer({ move: dx => push += dx });
+    const offSkip = onSkip(() => skipped = true);
 
-    const offFrame = onFrame(() => {
-      const now = clock();
-      const frames = Math.min(MAX_STEP, now - last) * REFERENCE_FPS;
-      last = now;
+    const offFrame = onFrame((dt, now) => {
+      const frames = dt * REFERENCE_FPS;
 
       if (drop){
         const k = (now - drop.at) / DROP_TIME;
@@ -66,9 +66,10 @@ export async function getUp(){
       director.offset.pos.set(-angle * LEAN, -bump * THUD_DROP, 0);
       director.offset.rot.set(bump * THUD_NOD, -angle * TURN, -angle);
 
-      if (!drop && momentum > 0.95 && Math.abs(angle) > MAX_ANGLE * TIP){
+      if (skipped || (!drop && momentum > 0.95 && Math.abs(angle) > MAX_ANGLE * TIP)){
         offPointer();
         offFrame();
+        offSkip();
         cursor(owner, null);
         director.to(angle > 0 ? 'sol' : mirrored(VIEWS.sol), FALL_TIME, { ease: k => k * k }).then(done);
       }

@@ -1,15 +1,20 @@
 import * as THREE from 'three';
 import { KNOCK_SOUND, RING_SOUND } from '../config.js';
-import { room, doorAt } from '../scene/Room.js';
-import { pointer, cursor, lastPointer } from '../input.js';
-import { say, sign, doorLine, readTime } from './Texts.js';
-import { ease, clamp01, clock, wait, onFrame } from '../utils.js';
+import { room, pick, pointedAt } from '../scene/Room.js';
+import { pointer, cursor } from './Input.js';
+import { say, sign, doorLine, melody, readTime } from './Texts.js';
+import { onSkip } from './Debug.js';
+import { ease, clamp01, clock, wait, animate, onFrame } from '../utils.js';
 
 const AJAR = 0.35, AJAR_SPEED = 0.15;
-const FOCUS_TIME = 1.4, UNFOCUS_TIME = 2.5;
-const MIN_OPEN = 0.5, REMIND_AFTER = 8, PATIENCE = 1.5, RING_DELAY = 1.2;
+const FOCUS_TIME = 0.4, UNFOCUS_TIME = 2.5;
+const MIN_OPEN = 0.5, REMIND_AFTER = 8, RING_DELAY = 1.2;
+const KNOCK_TIME = 1.5;
+const VISIT_AJAR = 0.3, VISIT_REACH = 3.6, VISIT_SWING = 0.8, VISIT_LEAVE = 1.2;
+const LISTEN_TIME = 3;
+const WIDE_OPEN = -1.4, WIDE_OPEN_TIME = 2.5, VOID_COLOR = 0x000000;
 
-const PRESENCE_SPEED = 0.02;
+const PRESENCE_SPEED = 0.02, SHIFTING = 0.3;
 const FEET = [-0.14, 0.14], FEET_WIDTH = 0.11;
 
 const RATTLE = 0.03, RATTLE_TIME = 0.3, RATTLE_FREQ = 21;
@@ -33,6 +38,7 @@ function shadowTexture(){
   canvas.height = 64;
   const g = canvas.getContext('2d'), grad = g.createLinearGradient(0, 0, 0, 64);
   grad.addColorStop(0, 'rgba(20,20,20,1)');
+  grad.addColorStop(0.5, 'rgba(20,20,20,0.7)');
   grad.addColorStop(1, 'rgba(20,20,20,0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, 1, 64);
@@ -53,17 +59,14 @@ function foot(door, x, i){
 const states = new Map(room.doors.map(door => [door.name, {
   door, hinge: door.userData.hinge, swing: door.userData.swing,
   feet: FEET.map((x, i) => foot(door, x, i)),
-  ajar: 0, ajarTarget: 0, held: null, focus: 0, voices: 0, presence: 0,
+  ajar: 0, ajarTarget: 0, held: null, focus: 0, voices: 0, presence: 0, reach: 1, showing: null, waiting: 0,
   rattleAt: -Infinity, slamAt: -Infinity, slamFrom: 0,
 }]));
 
-let hovered = null, lastFrame = clock();
+let hovered = null;
 
-onFrame(() => {
-  const now = clock();
-  const dt = Math.min(0.25, now - lastFrame);
-  lastFrame = now;
-  hovered = lastPointer.inside ? doorAt(lastPointer) : null;
+onFrame((dt, now) => {
+  hovered = pointedAt(room.doors);
 
   for (const s of states.values()){
     s.focus = clamp01(s.focus + (s.door === hovered ? dt / FOCUS_TIME : -dt / UNFOCUS_TIME));
@@ -76,7 +79,7 @@ onFrame(() => {
     s.presence += ((s.voices > 0 ? 1 : 0) - s.presence) * PRESENCE_SPEED;
     for (const f of s.feet){
       f.mesh.visible = s.presence > 0.001;
-      f.mesh.scale.z = 0.001 + s.presence * (1 + 0.3 * wave(now, f.seed));
+      f.mesh.scale.z = 0.001 + s.presence * (s.reach + SHIFTING * wave(now, f.seed));
       f.mesh.material.opacity = s.presence * (0.38 + 0.12 * wave(now * 1.3, f.seed + 3));
       f.mesh.position.x = f.x + 0.03 * wave(now * 0.7, f.seed + 7);
     }
@@ -89,39 +92,56 @@ function state(doorName){
   return s;
 }
 
+async function turn(s){
+  if (!s.showing) return;
+  s.waiting++;
+  await s.showing.cleared;
+  s.waiting--;
+}
+
 function announce(s, sound, rattle = true){
   if (rattle) s.rattleAt = clock();
   sign(s.door, sound);
 }
 
-export function knock(doorName, html){
+export async function knock(doorName, html){
   const s = state(doorName), owner = {};
+  await turn(s);
+  if (!html){
+    announce(s, KNOCK_SOUND);
+    return wait(KNOCK_TIME);
+  }
   s.voices++;
   announce(s, KNOCK_SOUND);
   let knockedAt = clock(), openedAt = null, line = null, pointing = false;
 
   return new Promise(done => {
+    const finish = () => {
+      offPointer();
+      offFrame();
+      offSkip();
+      cursor(owner, null);
+      s.ajarTarget = 0;
+      line?.remove();
+      s.voices--;
+      done();
+    };
+    const offSkip = onSkip(finish);
+
     const offPointer = pointer({ tap: e => {
       if (openedAt === null){
-        if (doorAt(e) !== s.door) return;
+        if (!pick(e, [s.door])) return;
         openedAt = clock();
         s.ajarTarget = AJAR;
         line = doorLine(s.door, html);
         cursor(owner, null);
       }
-      else if (clock() - openedAt >= MIN_OPEN){
-        offPointer();
-        offFrame();
-        s.ajarTarget = 0;
-        line.remove();
-        s.voices--;
-        done();
-      }
+      else if (clock() - openedAt >= MIN_OPEN) finish();
     } });
 
-    const offFrame = onFrame(() => {
+    const offFrame = onFrame((dt, now) => {
       if (openedAt !== null) return;
-      const now = clock(), over = hovered === s.door;
+      const over = hovered === s.door;
       if (over !== pointing){ pointing = over; cursor(owner, over ? 'pointer' : null); }
       if (!over && now - knockedAt > REMIND_AFTER){ announce(s, KNOCK_SOUND); knockedAt = now; }
     });
@@ -130,31 +150,52 @@ export function knock(doorName, html){
 
 async function listen(doorName, html, { ring = false, remind } = {}){
   const s = state(doorName);
+  await turn(s);
   if (ring){
     announce(s, RING_SOUND, false);
     await wait(RING_DELAY);
   }
   s.voices++;
-  const line = doorLine(s.door, html), shownAt = clock();
-  let sharpAt = null, reminded = false;
+  s.focus = 0;
+  const line = doorLine(s.door, html), shownAt = clock(), readFor = readTime(html);
+  let sharpAt = null, reminded = false, gone = false, cleared = null, read = null;
+  const showing = {
+    cleared: new Promise(resolve => cleared = resolve),
+    read: new Promise(resolve => read = resolve),
+  };
+  s.showing = showing;
 
   return new Promise(done => {
-    const offFrame = onFrame(() => {
-      const now = clock(), listening = hovered === s.door;
-      if (sharpAt === null && s.focus === 1) sharpAt = now;
-      line.clarity(sharpAt === null ? s.focus : 1);
+    showing.clear = () => {
+      if (gone) return;
+      gone = true;
+      offFrame();
+      offSkip();
+      line.remove();
+      s.voices--;
+      if (s.showing === showing) s.showing = null;
+      read();
+      cleared();
+      done();
+    };
+    const offSkip = onSkip(showing.clear);
 
-      if (remind && !reminded && sharpAt === null && !listening && now - shownAt > REMIND_AFTER){
+    const offFrame = onFrame((dt, now) => {
+      const listening = hovered === s.door;
+      if (sharpAt !== null){
+        const wasRead = now - sharpAt >= readFor;
+        if (wasRead) read();
+        if (!listening || (wasRead && s.waiting)) showing.clear();
+        return;
+      }
+      line.clarity(s.focus);
+      if (remind && !reminded && !listening && now - shownAt > REMIND_AFTER){
         reminded = true;
         say(remind);
       }
-
-      const heard = sharpAt !== null && now - sharpAt >= readTime(html);
-      const missed = !ring && sharpAt === null && !listening && now - shownAt >= readTime(html) + PATIENCE;
-      if (heard || missed){
-        offFrame();
-        line.remove();
-        s.voices--;
+      if (s.focus === 1){
+        sharpAt = now;
+        line.clarity(1);
         done();
       }
     });
@@ -164,6 +205,8 @@ async function listen(doorName, html, { ring = false, remind } = {}){
 export async function overhear(lines){
   for (const [doorName, html, options] of lines) await listen(doorName, html, options);
 }
+
+export const overheard = doorName => state(doorName).showing?.read ?? Promise.resolve();
 
 export function holdOpen(doorName, opening){
   state(doorName).held = opening;
@@ -176,4 +219,67 @@ export function slam(doorName){
   s.held = null;
   s.ajar = s.ajarTarget = 0;
   return wait(SLAM_TIME);
+}
+
+export async function visit(doorName, stay){
+  const s = state(doorName);
+  s.ajarTarget = VISIT_AJAR;
+  await wait(VISIT_SWING);
+  s.reach = VISIT_REACH;
+  s.voices++;
+  await wait(stay);
+  s.voices--;
+  await wait(VISIT_LEAVE);
+  s.ajarTarget = 0;
+  await wait(VISIT_SWING);
+  s.reach = 1;
+}
+
+export function play(doorName){
+  const s = state(doorName), notes = melody(s.door);
+  let listened = 0, pending = true, offFrame = null, offSkip = null;
+  const heard = new Promise(done => {
+    const hear = () => {
+      if (!pending) return;
+      pending = false;
+      offSkip();
+      done();
+    };
+    offSkip = onSkip(hear);
+    offFrame = onFrame(dt => {
+      notes.clarity(s.focus);
+      if (s.focus === 1) listened += dt;
+      if (listened >= LISTEN_TIME) hear();
+    });
+  });
+  const silence = () => {
+    offFrame();
+    offSkip();
+  };
+  return {
+    heard,
+    stop(){
+      silence();
+      notes.remove();
+    },
+    fadeOut(){
+      silence();
+      notes.fade();
+    },
+  };
+}
+
+export function shut(doorName, duration = 0){
+  const s = state(doorName), from = s.held ?? s.ajar;
+  return animate(duration, k => s.held = from * (1 - k)).then(() => s.held = null);
+}
+
+export function hush(){
+  for (const s of states.values()) s.showing?.clear();
+}
+
+export function openOnBlack(doorName, duration = WIDE_OPEN_TIME){
+  const s = state(doorName), from = s.held ?? s.ajar;
+  s.door.userData.hole.material.color.set(VOID_COLOR);
+  return animate(duration, k => s.held = from + (WIDE_OPEN - from) * k);
 }

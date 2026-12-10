@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { ROOM, PAPER_COLOR } from '../config.js';
 import { runFrame } from '../utils.js';
 import { camera } from './Camera.js';
+import { lastPointer } from '../systems/Input.js';
 import { BACK, FRONT, LEFT, RIGHT, TOP, HW, HL, outOf, cutPart, shapePart, pxRoom, loadWalls } from './walls.js';
+import { prop } from './props.js';
 
 const ellipse = (cu, cv, ru, rv, n = 32) =>
   Array.from({ length: n }, (_, i) => [cu + ru * Math.cos(2 * Math.PI * i / n), cv + rv * Math.sin(2 * Math.PI * i / n)]);
@@ -54,9 +56,12 @@ const MASKS = [
   [BACK, 1290, 1590, 1480, 2600, 1060, 0, SOFT, SOFT, SOFT, 0],
   [BACK, 2600, 1670, 3560, 2600, -860, 0, SOFT, SOFT, 0, 0],
   [FRONT, 2740, 1330, 3140, 1752, -800, -1240, SOFT, SOFT, SOFT, 0],
+  [FRONT, 2260, 1700, 3490, 2445, 0, -1100, SOFT, SOFT, 0, 0],
   [LEFT, 55, 1750, 1140, 2405, 160, -1620, 0, SOFT, SOFT, 0],
+  [LEFT, 395, 1080, 800, 1515, 0, -480, SOFT, SOFT, SOFT, SOFT],
   [RIGHT, 2630, 1580, 2920, 2600, -420, 0, SOFT, SOFT, SOFT, 0],
   [RIGHT, 48, 1330, 195, 1680, 120, -460, 0, SOFT, SOFT, 0],
+  [RIGHT, 40, 1610, 600, 2345, 0, -1000, 0, SOFT, SOFT, 0],
   [TOP, 1080, 20, 2390, 1660, -340, 1620, SOFT, 0, SOFT, SOFT],
   [TOP, 2370, 20, 3452, 565, -840, 1600, SOFT, 0, 0, SOFT],
   [TOP, 2135, 2825, 3420, 3478, -120, -660, SOFT, SOFT, 0, 0],
@@ -74,7 +79,23 @@ const DOORS = [
 ];
 const LEAF_DEPTH = 0.035, HANDLE_DEPTH = 0.07, HOLE_COLOR = 0x0b0b0b;
 
-const VIEW_DIRECTIONS = { b: [0, 0, -1], l: [1, 0, 0], f: [0, 0, 1], r: [-1, 0, 0], t: [0, -1, 0] };
+const WINDOW_GLASS = [1340, 730, 2160, 1415], WINDOW_SPLIT = 1730;
+const FACADE_MASKS = [
+  [BACK, 46, 1580, 760, 2600, 1500, 0, 0, SOFT, SOFT, 0],
+  [BACK, 740, 1580, 1500, 2600, 1080, 0, SOFT, SOFT, SOFT, 0],
+  [BACK, 2590, 1680, 3448, 2600, -860, 0, SOFT, SOFT, 0, 0],
+];
+const FACADE_GAP = 0.01, CASEMENT_DEPTH = 0.03, ABOVE_WINDOW = 0.2;
+
+const PROPS = [
+  { id: 'bowl', at: [700, 520] },
+  { id: 'newspaper', at: [700, 520] },
+  { id: 'plate', at: [700, 520] },
+];
+const EVERY_VIEW = 'bflrt';
+
+const VIEW_DIRECTIONS = Object.entries({ b: [0, 0, -1], l: [1, 0, 0], f: [0, 0, 1], r: [-1, 0, 0], t: [0, -1, 0] })
+  .map(([key, dir]) => ({ key, dir: new THREE.Vector3(...dir), weight: 0 }));
 const WALL_TURN = { [BACK]: 0, [FRONT]: Math.PI, [LEFT]: -Math.PI / 2, [RIGHT]: Math.PI / 2 };
 const IDENTITY = new THREE.Matrix4();
 
@@ -87,7 +108,7 @@ function onWall(k, along, y){
   return new THREE.Vector3(-HW, y, along);
 }
 
-const eye = new THREE.Vector3(), look = new THREE.Vector3();
+const eye = new THREE.Vector3(), look = new THREE.Vector3(), facing = new THREE.Vector3();
 
 class Room {
   constructor(scene, anisotropy){
@@ -100,18 +121,20 @@ class Room {
     this.doors = [];
     this.doorsByName = {};
     this.pieces = [];
+    this.props = [];
+    this.fades = {};
     this.walls = loadWalls(MASKS, anisotropy);
     this.ready = this.walls.ready;
     this.build();
   }
 
   build(){
-    const shellGeo = new THREE.BoxGeometry(ROOM.W, ROOM.H, ROOM.L).translate(0, ROOM.H / 2, 0);
-    this.shell = new THREE.Mesh(shellGeo, this.walls.material({ isRoom: { value: 1 } }, THREE.BackSide));
+    this.shell = this.walls.shell();
     this.group.add(this.shell);
-
     for (const item of FURNITURE) this.addFurniture(item);
     for (const door of DOORS) this.addDoor(door);
+    for (const item of PROPS) this.addProp(item);
+    this.addOutside();
   }
 
   place(parent, parentToRoom, k, part, vis){
@@ -138,7 +161,29 @@ class Room {
     const vis = { value: 1 };
     const cut = parts ? parts.map(p => cutPart(from, p)) : [shapePart(from, outline, depth)];
     const meshes = cut.map(part => this.place(this.objects[id], IDENTITY, from, part, vis));
-    this.pieces.push({ views, wall, vis, meshes });
+    this.pieces.push({ id, views, wall, vis, meshes });
+  }
+
+  addProp({ id, at }){
+    const [x, z] = pxRoom(TOP, ...at);
+    const group = new THREE.Group();
+    group.name = id;
+    group.position.set(x, 0, z);
+    const vis = { value: 0 };
+    group.add(prop(id, vis));
+    this.group.add(group);
+    this.objects[id] = group;
+    this.props.push(group);
+    this.fades[id] = 0;
+    this.pieces.push({ id, views: EVERY_VIEW, vis, meshes: group.children });
+  }
+
+  fade(id, k){
+    this.fades[id] = k;
+  }
+
+  faded(id){
+    return this.fades[id] ?? 1;
   }
 
   addDoor({ name, wall: k, leaves }){
@@ -186,6 +231,31 @@ class Room {
     this.pieces.push({ wall: k, vis, meshes: [door] });
   }
 
+  addOutside(){
+    const [u0, v0, u1, v1] = WINDOW_GLASS, front = -HL - FACADE_GAP;
+    const group = new THREE.Group();
+    group.visible = false;
+    this.group.add(group);
+
+    const vis = { value: 1 };
+    const leaves = [[u0, WINDOW_SPLIT, 1], [WINDOW_SPLIT, u1, -1]].map(([from, to, side]) => {
+      const part = cutPart(BACK, [from, v0, to, v1, front - CASEMENT_DEPTH, front]);
+      const hinge = new THREE.Group();
+      hinge.position.set(side > 0 ? part.lo[0] : part.hi[0], 0, front);
+      hinge.updateMatrix();
+      group.add(hinge);
+      this.place(hinge, hinge.matrix.clone(), BACK, part, vis);
+      return { hinge, side, part };
+    });
+
+    const [left, right] = leaves.map(leaf => leaf.part);
+    const hole = [left.lo[0], Math.max(left.lo[1], right.lo[1]), right.hi[0], Math.min(left.hi[1], right.hi[1])];
+    group.add(this.walls.facade(FACADE_MASKS, hole, front));
+
+    const above = this.group.localToWorld(new THREE.Vector3((hole[0] + hole[2]) / 2, hole[3] + ABOVE_WINDOW, front));
+    this.outside = { group, casements: leaves.map(({ hinge, side }) => ({ hinge, side })), above };
+  }
+
   update(){
     const p = this.group.worldToLocal(eye.copy(camera.position));
     const outside = Math.hypot(
@@ -194,15 +264,21 @@ class Room {
       Math.max(Math.abs(p.z) - HL, 0));
     const out = smooth(0.3, 2.0, outside);
     look.set(0, 0, -1).applyQuaternion(camera.quaternion).applyQuaternion(this.toRoom);
-    const weights = Object.entries(VIEW_DIRECTIONS).map(([key, f]) => [key, Math.max(0, look.x * f[0] + look.y * f[1] + look.z * f[2]) ** 6]);
-    const sum = weights.reduce((s, [, w]) => s + w, 0) || 1;
-    const inside = { [BACK]: p.z > -HL, [FRONT]: p.z < HL, [LEFT]: p.x < HW, [RIGHT]: p.x > -HW };
+    let sum = 0;
+    for (const view of VIEW_DIRECTIONS) sum += view.weight = Math.max(0, look.dot(view.dir)) ** 6;
+    const inside = [p.z > -HL, p.z < HL, p.x < HW, p.x > -HW];
+    for (const group of this.props) group.lookAt(facing.set(camera.position.x, 0, camera.position.z));
 
     for (const piece of this.pieces){
-      const hidden = weights.reduce((s, [key, w]) => s + (piece.views?.includes(key) ? 0 : w / sum), 0);
-      const v = piece.wall !== undefined ? (inside[piece.wall] ? 1 : 0) : 1 - out * hidden;
-      piece.vis.value = v;
-      for (const mesh of piece.meshes) mesh.visible = v > 0.01;
+      let v;
+      if (piece.wall !== undefined) v = inside[piece.wall] ? 1 : 0;
+      else {
+        let hidden = 0;
+        for (const view of VIEW_DIRECTIONS) if (!piece.views.includes(view.key)) hidden += view.weight;
+        v = 1 - out * hidden / (sum || 1);
+      }
+      piece.vis.value = v * this.faded(piece.id);
+      for (const mesh of piece.meshes) mesh.visible = piece.vis.value > 0.01;
     }
   }
 }
@@ -229,16 +305,20 @@ export function hitAt(e){
   return ray.intersectObject(room.group, true).find(h => shown(h.object) && pastNear(h.point)) || null;
 }
 
-export function pick(e, list){
-  for (let o = hitAt(e)?.object; o; o = o.parent) if (list.includes(o)) return o;
+export let pointed = null;
+
+function holder(hit, list){
+  for (let o = hit?.object; o; o = o.parent) if (list.includes(o)) return o;
   return null;
 }
 
-export const doorAt = e => pick(e, room.doors);
+export const pick = (e, list) => holder(hitAt(e), list);
+export const pointedAt = list => holder(pointed, list);
 
 (function loop(){
   runFrame();
   room.update();
   renderer.render(scene, camera);
+  pointed = lastPointer.inside ? hitAt(lastPointer) : null;
   requestAnimationFrame(loop);
 })();

@@ -3,12 +3,14 @@ const LONG_PRESS = 450, TAP_SLOP = 10;
 const cursors = new Map();
 
 export const lastPointer = { clientX: 0, clientY: 0, inside: false };
-addEventListener('pointermove', e => {
+const track = e => {
   if (!e.isPrimary) return;
   lastPointer.clientX = e.clientX;
   lastPointer.clientY = e.clientY;
   lastPointer.inside = true;
-});
+};
+addEventListener('pointermove', track);
+addEventListener('pointerdown', track);
 document.documentElement.addEventListener('pointerleave', () => lastPointer.inside = false);
 
 export function cursor(owner, kind){

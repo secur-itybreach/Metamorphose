@@ -51,7 +51,7 @@ function boxPart(b){
   const hi = [Math.max(b[0], b[3]), Math.max(b[1], b[4]), Math.max(b[2], b[5])];
   const geo = new THREE.BoxGeometry(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
     .translate((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
-  return { geo, lo, hi, box: true };
+  return { geo, lo, hi };
 }
 
 const axisOf = k => k === TOP ? 'y' : k === LEFT || k === RIGHT ? 'x' : 'z';
@@ -77,7 +77,7 @@ export function shapePart(k, outline, depth){
   else m.set(1, 0, 0, 0, 0, 0, 1, depth[0], 0, -1, 0, 0, 0, 0, 0, 1);
   geo.applyMatrix4(m);
   geo.computeBoundingBox();
-  return { geo, lo: geo.boundingBox.min.toArray(), hi: geo.boundingBox.max.toArray(), box: false, axis, depth, outline };
+  return { geo, lo: geo.boundingBox.min.toArray(), hi: geo.boundingBox.max.toArray(), depth, outline };
 }
 
 function pastContour(m, len){
@@ -136,115 +136,103 @@ function outlineInset(img, k, pts){
   return found.length ? found[found.length >> 1] / pxPerMeter : 0.05;
 }
 
+const axisVector = k => {
+  const a = axisOf(k);
+  return new THREE.Vector3(+(a === 'x'), +(a === 'y'), +(a === 'z'));
+};
+
 const vertexShader = `
 uniform mat4 rest;
-varying vec3 vWorld, vNormal, vRoom, vRoomNormal;
+varying vec3 vRoom, vRoomNormal;
 void main(){
-  vec4 world = modelMatrix * vec4(position, 1.0);
-  vWorld = world.xyz;
-  vNormal = normalize(mat3(modelMatrix) * normal);
   vRoom = (rest * vec4(position, 1.0)).xyz;
   vRoomNormal = normalize(mat3(rest) * normal);
-  gl_Position = projectionMatrix * viewMatrix * world;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 
-const fragmentShader = `
-uniform sampler2D map0, map1, map2, map3, map4;
-uniform vec2 sizes[5];
-uniform vec4 frA[5], frB[5];
+const drawingChunk = `
+uniform sampler2D drawing;
+uniform vec2 drawingSize;
+uniform vec4 frA, frB;
+uniform vec3 bLo, bHi;
+uniform float src;
+varying vec3 vRoom, vRoomNormal;
+
+vec2 pxOf(vec3 p){
+  vec3 q = clamp((p - bLo) / (bHi - bLo), 0.0, 1.0);
+  vec2 st = src < 0.5 ? vec2(q.x, 1.0 - q.y)
+          : src < 1.5 ? vec2(1.0 - q.x, 1.0 - q.y)
+          : src < 2.5 ? vec2(q.z, 1.0 - q.y)
+          : src < 3.5 ? vec2(1.0 - q.z, 1.0 - q.y)
+          : vec2(1.0 - q.x, 1.0 - q.z);
+  return mix(mix(frA.xy, frA.zw, st.x), mix(frB.zw, frB.xy, st.x), st.y);
+}
+
+vec3 sampleAt(vec2 px){
+  return texture2D(drawing, vec2(px.x / drawingSize.x, 1.0 - px.y / drawingSize.y)).rgb;
+}
+`;
+
+const roomShader = drawingChunk + `
 uniform vec4 maskR[NM];
 uniform vec3 maskO[NM];
 uniform vec4 maskF[NM];
-uniform float isRoom, vis, src, inset, lineOn, extr, red;
-uniform vec3 bLo, bHi, pLo, pHi, extrAxis, paper, ink, redInk;
-uniform vec4 lines;
-uniform vec2 extrRange;
-varying vec3 vWorld, vNormal, vRoom, vRoomNormal;
 
+void main(){
+  vec2 px = pxOf(vRoom), off = vec2(0.0);
+  float cover = 0.0;
+  for (int i = 0; i < NM; i++){
+    vec4 m = maskR[i];
+    vec4 e = vec4(px.x - m.x, px.y - m.y, m.z - px.x, m.w - px.y);
+    if (abs(maskO[i].z - src) < 0.5 && min(min(e.x, e.y), min(e.z, e.w)) > 0.0){
+      vec4 g = clamp(e / max(maskF[i], vec4(1e-3)), 0.0, 1.0);
+      float w = smoothstep(0.0, 1.0, min(min(g.x, g.y), min(g.z, g.w)));
+      if (w > cover){ cover = w; off = maskO[i].xy; }
+    }
+  }
+  gl_FragColor = vec4(mix(sampleAt(px), sampleAt(px + off), cover), 1.0);
+}`;
+
+export const DITHER = `
 float bayer2(vec2 a){ a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
 float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }
+`;
 
-vec3 inBox(vec3 p){ return clamp((p - bLo) / (bHi - bLo), 0.0, 1.0); }
-vec2 framePx(vec2 st, vec4 A, vec4 B){ return mix(mix(A.xy, A.zw, st.x), mix(B.zw, B.xy, st.x), st.y); }
-vec2 stOf(int d, vec3 q){
-  if (d == 0) return vec2(1.0 - q.z, 1.0 - q.y);
-  if (d == 1) return vec2(q.z, 1.0 - q.y);
-  if (d == 2) return vec2(1.0 - q.x, 1.0 - q.z);
-  if (d == 4) return vec2(q.x, 1.0 - q.y);
-  return vec2(1.0 - q.x, 1.0 - q.y);
-}
+const partShader = drawingChunk + DITHER + `
+uniform float vis, inset, shaped, red;
+uniform vec3 axis, pLo, pHi, paper, ink, redInk;
+uniform vec4 lines;
+uniform vec2 extrRange;
 
 void main(){
   if (vis < 0.999 && vis <= bayer4(gl_FragCoord.xy)) discard;
 
-  vec3 n = dot(vNormal, cameraPosition - vWorld) > 0.0 ? vRoomNormal : -vRoomNormal;
-  vec3 P = vRoom, np = vec3(0.0);
-  float side = 0.0;
-  int d; int k;
-  if (isRoom > 0.5){
-    vec3 a = abs(n);
-    if (a.x >= a.y && a.x >= a.z) d = n.x > 0.0 ? 0 : 1; else if (a.y >= a.z) d = n.y > 0.0 ? 2 : 3; else d = n.z > 0.0 ? 4 : 5;
-    k = d == 0 ? 3 : d == 1 ? 2 : d == 2 ? 4 : d == 4 ? 0 : d == 5 ? 1 : -1;
-  } else {
-    k = int(src + 0.5);
-    d = k == 0 ? 4 : k == 1 ? 5 : k == 2 ? 1 : k == 3 ? 0 : 2;
-    vec3 ax = k < 2 ? vec3(0.0, 0.0, 1.0) : k < 4 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
-    float c = dot(n, ax);
-    if (abs(c) < 0.5){
-      side = 1.0;
-      np = normalize(n - ax * c);
-      if (lineOn < 0.5) P -= np * min(inset, 0.45 * dot(abs(np), pHi - pLo));
-    }
+  vec3 n = vRoomNormal, P = vRoom, np = vec3(0.0);
+  float c = dot(n, axis);
+  bool side = abs(c) < 0.5;
+  if (side){
+    np = normalize(n - axis * c);
+    if (shaped > 0.5) P -= np * min(inset, 0.45 * dot(abs(np), pHi - pLo));
   }
 
-  vec2 size = vec2(1.0); vec4 A = vec4(0.0), B = vec4(0.0);
-  for (int i = 0; i < 5; i++) if (i == k){ size = sizes[i]; A = frA[i]; B = frB[i]; }
-
-  vec2 px = framePx(stOf(d, inBox(P)), A, B), off = vec2(0.0);
-  if (side > 0.5 && lineOn > 0.5){
-    vec2 dp = px - framePx(stOf(d, inBox(P - np * 0.01)), A, B);
+  vec2 px = pxOf(P);
+  if (side && shaped < 0.5){
+    vec2 dp = px - pxOf(P - np * 0.01);
     if (abs(dp.x) > abs(dp.y)) px.x = dp.x < 0.0 ? lines.x : lines.z; else px.y = dp.y < 0.0 ? lines.y : lines.w;
   }
 
-  float wm = 0.0;
-  if (isRoom > 0.5){
-    for (int i = 0; i < NM; i++){
-      vec4 m = maskR[i];
-      vec4 e = vec4(px.x - m.x, px.y - m.y, m.z - px.x, m.w - px.y);
-      if (abs(maskO[i].z - float(k)) < 0.5 && min(min(e.x, e.y), min(e.z, e.w)) > 0.0){
-        vec4 g = clamp(e / max(maskF[i], vec4(1e-3)), 0.0, 1.0);
-        float w = smoothstep(0.0, 1.0, min(min(g.x, g.y), min(g.z, g.w)));
-        if (w > wm){ wm = w; off = maskO[i].xy; }
-      }
-    }
-  }
-
-  vec2 uv = vec2(px.x / size.x, 1.0 - px.y / size.y), uv2 = uv + vec2(off.x / size.x, -off.y / size.y);
-  vec3 t0 = texture2D(map0, uv).rgb, t1 = texture2D(map1, uv).rgb, t2 = texture2D(map2, uv).rgb,
-       t3 = texture2D(map3, uv).rgb, t4 = texture2D(map4, uv).rgb;
-  vec3 s0 = texture2D(map0, uv2).rgb, s1 = texture2D(map1, uv2).rgb, s2 = texture2D(map2, uv2).rgb,
-       s3 = texture2D(map3, uv2).rgb, s4 = texture2D(map4, uv2).rgb;
-  vec3 tex = k == 0 ? t0 : k == 1 ? t1 : k == 2 ? t2 : k == 3 ? t3 : t4;
-  vec3 cover = k == 0 ? s0 : k == 1 ? s1 : k == 2 ? s2 : k == 3 ? s3 : s4;
-  tex = mix(tex, cover, wm);
-
-  vec3 col;
-  if (isRoom > 0.5){
-    col = k >= 0 ? tex : paper * 0.96;
+  float m;
+  if (shaped > 0.5){
+    float w = dot(vRoom, axis);
+    m = min(w - extrRange.x, extrRange.y - w);
+    m = mix(m, 1e3, step(0.7, abs(c)));
   } else {
-    float m;
-    if (extr > 0.5){
-      float w = dot(vRoom, extrAxis);
-      m = min(w - extrRange.x, extrRange.y - w);
-      m = mix(m, 1e3, step(0.7, abs(dot(n, extrAxis))));
-    } else {
-      vec3 e = min(vRoom - pLo, pHi - vRoom);
-      m = e.x + e.y + e.z - min(e.x, min(e.y, e.z)) - max(e.x, max(e.y, e.z));
-    }
-    float edge = 1.0 - smoothstep(0.7, 1.7, m / max(fwidth(m), 1e-5));
-    float shade = side < 0.5 ? 1.0 : n.y > 0.7 ? 0.95 : n.y < -0.7 ? 0.78 : 0.87;
-    col = mix(tex * shade, ink, edge * 0.45);
+    vec3 e = min(vRoom - pLo, pHi - vRoom);
+    m = e.x + e.y + e.z - min(e.x, min(e.y, e.z)) - max(e.x, max(e.y, e.z));
   }
+  float edge = 1.0 - smoothstep(0.7, 1.7, m / max(fwidth(m), 1e-5));
+  float shade = !side ? 1.0 : n.y > 0.7 ? 0.95 : n.y < -0.7 ? 0.78 : 0.87;
+  vec3 col = mix(sampleAt(px) * shade, ink, edge * 0.45);
 
   float dark = 1.0 - dot(col, vec3(0.299, 0.587, 0.114));
   col = mix(col, mix(paper, redInk, clamp(dark * 1.6, 0.0, 1.0)), red);
@@ -266,39 +254,51 @@ export function loadWalls(masks, anisotropy){
     manager.onError = url => reject(new Error('walls: cannot load ' + url));
   });
 
-  const shared = {
-    map0: { value: maps[0] }, map1: { value: maps[1] }, map2: { value: maps[2] }, map3: { value: maps[3] }, map4: { value: maps[4] },
-    sizes: { value: DRAWINGS.map(d => new THREE.Vector2(...d.size)) },
-    frA: { value: DRAWINGS.map(({ frame: f }) => new THREE.Vector4(f[0][0], f[0][1], f[1][0], f[1][1])) },
-    frB: { value: DRAWINGS.map(({ frame: f }) => new THREE.Vector4(f[2][0], f[2][1], f[3][0], f[3][1])) },
-    maskR: { value: masks.map(m => new THREE.Vector4(m[1], m[2], m[3], m[4])) },
-    maskO: { value: masks.map(m => new THREE.Vector3(m[5], m[6], m[0])) },
-    maskF: { value: masks.map(m => new THREE.Vector4(m[7], m[8], m[9], m[10])) },
-    bLo: { value: new THREE.Vector3(-HW, 0, -HL) }, bHi: { value: new THREE.Vector3(HW, ROOM.H, HL) },
-    paper: { value: new THREE.Color(PAPER_COLOR) }, ink: { value: new THREE.Color(INK_COLOR) }, redInk: { value: new THREE.Color(RED) },
+  const bounds = { bLo: { value: new THREE.Vector3(-HW, 0, -HL) }, bHi: { value: new THREE.Vector3(HW, ROOM.H, HL) } };
+  const colors = { paper: { value: new THREE.Color(PAPER_COLOR) }, ink: { value: new THREE.Color(INK_COLOR) }, redInk: { value: new THREE.Color(RED) } };
+  const maskUniforms = list => ({
+    maskR: { value: list.map(m => new THREE.Vector4(m[1], m[2], m[3], m[4])) },
+    maskO: { value: list.map(m => new THREE.Vector3(m[5], m[6], m[0])) },
+    maskF: { value: list.map(m => new THREE.Vector4(m[7], m[8], m[9], m[10])) },
+  });
+  const drawings = DRAWINGS.map(({ size, frame: f }, k) => ({
+    drawing: { value: maps[k] },
+    drawingSize: { value: new THREE.Vector2(...size) },
+    frA: { value: new THREE.Vector4(f[0][0], f[0][1], f[1][0], f[1][1]) },
+    frB: { value: new THREE.Vector4(f[2][0], f[2][1], f[3][0], f[3][1]) },
+    src: { value: k },
+  }));
+
+  const material = (fragmentShader, k, own, side, defines = {}) => new THREE.ShaderMaterial({
+    vertexShader, fragmentShader, side, defines,
+    extensions: { derivatives: true },
+    uniforms: { ...drawings[k], ...bounds, rest: { value: new THREE.Matrix4() }, ...own },
+  });
+
+  const wall = (k, list, side) => material(roomShader, k, maskUniforms(list), side, { NM: list.length });
+
+  const shell = () => {
+    const geo = new THREE.BoxGeometry(ROOM.W, ROOM.H, ROOM.L).translate(0, ROOM.H / 2, 0);
+    const inner = k => wall(k, masks, THREE.BackSide);
+    const ceiling = new THREE.MeshBasicMaterial({ color: new THREE.Color(PAPER_COLOR).multiplyScalar(0.96), side: THREE.BackSide });
+    return new THREE.Mesh(geo, [inner(LEFT), inner(RIGHT), ceiling, inner(TOP), inner(FRONT), inner(BACK)]);
   };
 
-  const material = (own, side = THREE.FrontSide) => new THREE.ShaderMaterial({
-    vertexShader, fragmentShader, side,
-    defines: { NM: masks.length },
-    extensions: { derivatives: true },
-    uniforms: Object.assign({}, shared, {
-      isRoom: { value: 0 }, vis: { value: 1 }, src: { value: 0 }, inset: { value: 0.05 },
-      lines: { value: new THREE.Vector4() }, lineOn: { value: 0 },
-      pLo: { value: new THREE.Vector3() }, pHi: { value: new THREE.Vector3() },
-      extr: { value: 0 }, extrAxis: { value: new THREE.Vector3(0, 0, 1) }, extrRange: { value: new THREE.Vector2() },
-      rest: { value: new THREE.Matrix4() }, red: { value: 0 },
-    }, own),
-  });
+  const facade = (list, [x0, y0, x1, y1], z) => {
+    const seenFromOutside = (x, y) => new THREE.Vector2(-x, y);
+    const shape = new THREE.Shape([[-HW, 0], [HW, 0], [HW, ROOM.H], [-HW, ROOM.H]].map(([x, y]) => seenFromOutside(x, y)));
+    shape.holes.push(new THREE.Path([[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => seenFromOutside(x, y))));
+    const geo = new THREE.ShapeGeometry(shape).rotateY(Math.PI).translate(0, 0, z);
+    return new THREE.Mesh(geo, wall(BACK, list, THREE.FrontSide));
+  };
 
-  const partMaterial = (k, part, vis) => material({
-    vis, src: { value: k },
+  const partMaterial = (k, part, vis) => material(partShader, k, {
+    ...colors, vis,
+    red: { value: 0 }, axis: { value: axisVector(k) }, shaped: { value: part.outline ? 1 : 0 },
     pLo: { value: new THREE.Vector3(...part.lo) }, pHi: { value: new THREE.Vector3(...part.hi) },
-    lineOn: { value: part.rect ? 1 : 0 },
-    extr: { value: part.box ? 0 : 1 },
-    extrAxis: { value: new THREE.Vector3(part.axis === 'x' ? 1 : 0, part.axis === 'y' ? 1 : 0, part.axis === 'z' ? 1 : 0) },
+    lines: { value: new THREE.Vector4() }, inset: { value: 0.05 },
     extrRange: { value: new THREE.Vector2(...(part.depth || [0, 0])) },
-  });
+  }, THREE.FrontSide);
 
   const traced = [];
   const trace = (mesh, k, part) => traced.push({ mesh, k, part });
@@ -311,5 +311,5 @@ export function loadWalls(masks, anisotropy){
     }
   });
 
-  return { material, partMaterial, trace, ready };
+  return { shell, facade, partMaterial, trace, ready };
 }

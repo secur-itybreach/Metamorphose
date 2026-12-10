@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CAM_DIST, CAM_NEAR, ROOM, FRONT_WALL_CUT } from '../config.js';
 import { ease, clamp01, clock, onFrame } from '../utils.js';
-import { pointer } from '../input.js';
+import { pointer } from '../systems/Input.js';
 
 const GAZE_FADE_DEPTH = 0.5;
 const EYE = [0, 0.8, -1.85];
@@ -14,6 +14,12 @@ export const VIEWS = {
   lit:           { pos: EYE, look: [0, 1.3, ROOM.L / 2] },
   sol:           { pos: [-0.95, 0.3, -1.4], look: [-1.55, -0.7, -0.9], up: [-1, 0, 1] },
   'porte-salon': { pos: [0, 1.25, -0.18], look: [ROOM.W / 2, 1.1, -0.18] },
+  chambre:       { pos: [-0.3, 0.5, 1.6], look: [-0.5, 0.7, -ROOM.L / 2], fov: 70 },
+  'vers-canape': { pos: [-0.3, 0.5, 1.6], look: [1.4, 0.35, 1.75], fov: 70 },
+  'vers-salon':  { pos: [-0.3, 0.5, 1.6], look: [ROOM.W / 2, 0.95, -0.45], fov: 70 },
+  fenetre:       { pos: [0, 1.8, ROOM.L / 2 - 0.4], look: [0, 1.2, -ROOM.L / 2], fov: 70 },
+  canape:        { pos: [1.4, 0.12, 1.6], look: [-1.0, 0.45, -1.2], fov: 60 },
+  plafond:       { pos: [1.95, 2.85, 0.85], look: [-ROOM.W / 2, 0.8, 0.52], fov: 75 },
 };
 
 export const camera = new THREE.PerspectiveCamera(60, 1, CAM_NEAR, 50);
@@ -41,8 +47,9 @@ class CameraDirector {
     this.gaze = { yaw: 0, pitch: 0, lag: 0.05, curve: 1 };
     this.pointerAt = { x: innerWidth / 2, y: innerHeight / 2 };
     this.eased = { yaw: 0, pitch: 0, x: innerWidth / 2, y: innerHeight / 2 };
+    this.cutaway = true;
     this.to('face', 0);
-    onFrame(() => this.update());
+    onFrame((dt, now) => this.update(now));
     pointer({ move: (dx, dy, e) => {
       if (this.gazeHeld) return;
       this.pointerAt.x = e.clientX;
@@ -105,11 +112,11 @@ class CameraDirector {
     await settled;
   }
 
-  update(){
+  update(now){
     const m = this.move, g = this.gaze, e = this.eased;
 
     if (this.ownFov === null) m.fov = faceFov;
-    const t = m.duration > 0 ? clamp01((clock() - m.t0) / m.duration) : 1;
+    const t = m.duration > 0 ? clamp01((now - m.t0) / m.duration) : 1;
     const k = m.curve(t);
     camera.position.lerpVectors(m.fromPos, m.pos, k);
     camera.quaternion.slerpQuaternions(m.fromQuat, m.quat, k);
@@ -134,8 +141,9 @@ class CameraDirector {
     const insideRoom = clamp01((FRONT_WALL_CUT - camera.position.z) / GAZE_FADE_DEPTH);
     camera.quaternion.multiply(q.setFromEuler(euler.set(-ny * e.pitch * insideRoom, -nx * e.yaw * insideRoom, 0)));
 
-    camera.near = Math.max(nearAtRest, camera.position.z - FRONT_WALL_CUT);
+    camera.near = this.cutaway ? Math.max(nearAtRest, camera.position.z - FRONT_WALL_CUT) : MIN_NEAR;
     camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
   }
 }
 
