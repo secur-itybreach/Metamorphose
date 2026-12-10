@@ -21,7 +21,7 @@ const SHOVE_TIME = 1.6;
 const shoved = k => 1 - (1 - k) ** 4;
 const SCENE_FADE = 2.5, PAUSE = 1.5, TURN_TIME = 1.4, GRETE_STAY = 3.5, CLIMB_DOWN_TIME = 3;
 const TO_DOOR_TIME = 3, BACK_TO_ROOM_TIME = 3, END_FADE = 4;
-const MOVED_OUT = ['chest', 'clock', 'desk', 'plant', 'frame'];
+const MOVED_OUT = ['chest', 'clock', 'desk', 'frame'];
 
 let kept = null;
 

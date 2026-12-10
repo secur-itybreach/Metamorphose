@@ -9,9 +9,9 @@ import { clamp01, clock, onFrame } from '../utils.js';
 
 const DOORWAY = 'antichambre';
 const LEAVING = [
-  { ids: ['chest', 'clock'], path: [{ at: [2890, 1980] }, { at: [740, 1980] }, { at: [840, 1440], turn: -Math.PI / 2 }, { at: [840, 620] }] },
-  { ids: ['desk', 'plant'], path: [{ at: [675, 2950] }, { at: [675, 580] }] },
-  { ids: ['frame'], path: [{ at: [390, 2920], y: 1.3 }, { at: [660, 540], y: 1.1 }] },
+  { ids: ['chest', 'clock'], path: [{ at: [1774, 189] }, { at: [1774, 1175] }, { at: [485, 1175] }, { at: [534, 816], turn: -Math.PI / 2 }, { at: [534, 362] }] },
+  { ids: ['desk'], path: [{ at: [510, 1758] }, { at: [510, 410] }] },
+  { ids: ['frame'], path: [{ at: [244, 1784], y: 1.75 }, { at: [413, 362], y: 1.4 }] },
 ];
 const BEYOND = 1;
 const FIRST_AFTER = 1.2, NEXT_AFTER = 1.8;

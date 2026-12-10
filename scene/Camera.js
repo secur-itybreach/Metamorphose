@@ -13,12 +13,12 @@ export const VIEWS = {
   'lit-plafond': { pos: EYE, look: [EYE[0], ROOM.H, EYE[2]], up: [0, 0, -1] },
   lit:           { pos: EYE, look: [0, 1.3, ROOM.L / 2] },
   sol:           { pos: [-0.95, 0.3, -1.4], look: [-1.55, -0.7, -0.9], up: [-1, 0, 1] },
-  'porte-salon': { pos: [0, 1.25, -0.18], look: [ROOM.W / 2, 1.1, -0.18] },
-  chambre:       { pos: [-0.3, 0.5, 1.6], look: [-0.5, 0.7, -ROOM.L / 2], fov: 70 },
-  'vers-canape': { pos: [-0.3, 0.5, 1.6], look: [1.4, 0.35, 1.75], fov: 70 },
-  'vers-salon':  { pos: [-0.3, 0.5, 1.6], look: [ROOM.W / 2, 0.95, -0.45], fov: 70 },
-  fenetre:       { pos: [0, 1.8, ROOM.L / 2 - 0.4], look: [0, 1.2, -ROOM.L / 2], fov: 70 },
-  canape:        { pos: [1.4, 0.12, 1.6], look: [-1.0, 0.45, -1.2], fov: 60 },
+  'porte-salon': { pos: [-0.3, 1.25, 0.05], look: [ROOM.W / 2, 1.25, 0.05] },
+  chambre:       { pos: [-0.6, 0.5, 1.3], look: [-0.5, 0.7, -ROOM.L / 2], fov: 70 },
+  'vers-canape': { pos: [-0.6, 0.5, 1.3], look: [0.9, 0.5, 2.1], fov: 70 },
+  'vers-salon':  { pos: [-0.6, 0.5, 1.3], look: [ROOM.W / 2, 1.1, -0.15], fov: 70 },
+  fenetre:       { pos: [0.1, 2.1, ROOM.L / 2 - 0.4], look: [0.1, 1.5, -ROOM.L / 2], fov: 70 },
+  canape:        { pos: [1.3, 0.12, 1.7], look: [-1.0, 0.45, -1.2], fov: 60 },
   plafond:       { pos: [1.95, 2.85, 0.85], look: [-ROOM.W / 2, 0.8, 0.52], fov: 75 },
 };
 

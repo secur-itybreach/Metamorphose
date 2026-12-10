@@ -6,36 +6,17 @@ export const HW = ROOM.W / 2, HL = ROOM.L / 2;
 
 const FOLDER = 'assets/walls/';
 const DRAWINGS = [
-  { file: 'Walls-back.JPG',  size: [3500, 2473], frame: [[39.3, 23.6], [3480, 22.2], [3472.9, 2451.1], [28.8, 2439.8]] },
-  { file: 'Walls-front.JPG', size: [3500, 2485], frame: [[33.7, 29.6], [3469.6, 36.8], [3473.2, 2465.2], [41.3, 2465.4]] },
-  { file: 'Walls-left.JPG',  size: [3500, 2456], frame: [[26.7, 3.7], [3484.2, -0.8], [3491.7, 2417.4], [48, 2428.3]] },
-  { file: 'Walls-right.JPG', size: [3500, 2381], frame: [[31.4, 41.3], [3464.6, 21.6], [3485.5, 2354.3], [34.6, 2372.3]] },
-  { file: 'Walls-top.JPG',   size: [3494, 3500], frame: [[-1.1, 4.4], [3474.4, 2.7], [3435.9, 3493.4], [22.8, 3492.6]] },
+  { file: 'Walls-back.jpeg',  size: [3011, 2137] },
+  { file: 'Walls-front.jpeg', size: [2700, 1897] },
+  { file: 'Walls-left.jpeg',  size: [2982, 2095] },
+  { file: 'Walls-right.jpeg', size: [2901, 2036] },
+  { file: 'Walls-top.jpeg',   size: [2177, 2159] },
 ];
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
-function framePx(k, s, t){
-  const f = DRAWINGS[k].frame;
-  const tx = lerp(f[0][0], f[1][0], s), ty = lerp(f[0][1], f[1][1], s);
-  const bx = lerp(f[3][0], f[2][0], s), by = lerp(f[3][1], f[2][1], s);
-  return [lerp(tx, bx, t), lerp(ty, by, t)];
-}
-
-function pxToSt(k, u, v){
-  let s = 0.5, t = 0.5;
-  for (let i = 0; i < 8; i++){
-    const p = framePx(k, s, t), e = 1e-4, ps = framePx(k, s + e, t), pt = framePx(k, s, t + e);
-    const a = (ps[0] - p[0]) / e, b = (pt[0] - p[0]) / e, c = (ps[1] - p[1]) / e, d = (pt[1] - p[1]) / e;
-    const det = a * d - b * c, ex = u - p[0], ey = v - p[1];
-    s += (d * ex - b * ey) / det;
-    t += (a * ey - c * ex) / det;
-  }
-  return [s, t];
-}
-
 export function pxRoom(k, u, v){
-  const [s, t] = pxToSt(k, u, v), y = (1 - t) * ROOM.H;
+  const [w, h] = DRAWINGS[k].size, s = u / w, t = v / h, y = (1 - t) * ROOM.H;
   if (k === BACK) return [-HW + s * ROOM.W, y];
   if (k === FRONT) return [HW - s * ROOM.W, y];
   if (k === LEFT) return [-HL + s * ROOM.L, y];
@@ -132,7 +113,7 @@ function outlineInset(img, k, pts){
     found.push(pastContour(Array.from({ length: Math.floor(length) }, (_, i) => at(i)), Math.floor(length)) / sc);
   }
   found.sort((a, b) => a - b);
-  const f = DRAWINGS[k].frame, pxPerMeter = (f[1][0] - f[0][0]) / (k === LEFT || k === RIGHT ? ROOM.L : ROOM.W);
+  const pxPerMeter = DRAWINGS[k].size[0] / (k === LEFT || k === RIGHT ? ROOM.L : ROOM.W);
   return found.length ? found[found.length >> 1] / pxPerMeter : 0.05;
 }
 
@@ -153,7 +134,6 @@ void main(){
 const drawingChunk = `
 uniform sampler2D drawing;
 uniform vec2 drawingSize;
-uniform vec4 frA, frB;
 uniform vec3 bLo, bHi;
 uniform float src;
 varying vec3 vRoom, vRoomNormal;
@@ -165,7 +145,7 @@ vec2 pxOf(vec3 p){
           : src < 2.5 ? vec2(q.z, 1.0 - q.y)
           : src < 3.5 ? vec2(1.0 - q.z, 1.0 - q.y)
           : vec2(1.0 - q.x, 1.0 - q.z);
-  return mix(mix(frA.xy, frA.zw, st.x), mix(frB.zw, frB.xy, st.x), st.y);
+  return st * drawingSize;
 }
 
 vec3 sampleAt(vec2 px){
@@ -179,18 +159,17 @@ uniform vec3 maskO[NM];
 uniform vec4 maskF[NM];
 
 void main(){
-  vec2 px = pxOf(vRoom), off = vec2(0.0);
-  float cover = 0.0;
+  vec2 px = pxOf(vRoom);
+  vec3 col = sampleAt(px);
   for (int i = 0; i < NM; i++){
     vec4 m = maskR[i];
     vec4 e = vec4(px.x - m.x, px.y - m.y, m.z - px.x, m.w - px.y);
     if (abs(maskO[i].z - src) < 0.5 && min(min(e.x, e.y), min(e.z, e.w)) > 0.0){
       vec4 g = clamp(e / max(maskF[i], vec4(1e-3)), 0.0, 1.0);
-      float w = smoothstep(0.0, 1.0, min(min(g.x, g.y), min(g.z, g.w)));
-      if (w > cover){ cover = w; off = maskO[i].xy; }
+      col = mix(col, sampleAt(px + maskO[i].xy), smoothstep(0.0, 1.0, min(min(g.x, g.y), min(g.z, g.w))));
     }
   }
-  gl_FragColor = vec4(mix(sampleAt(px), sampleAt(px + off), cover), 1.0);
+  gl_FragColor = vec4(col, 1.0);
 }`;
 
 export const DITHER = `
@@ -261,11 +240,9 @@ export function loadWalls(masks, anisotropy){
     maskO: { value: list.map(m => new THREE.Vector3(m[5], m[6], m[0])) },
     maskF: { value: list.map(m => new THREE.Vector4(m[7], m[8], m[9], m[10])) },
   });
-  const drawings = DRAWINGS.map(({ size, frame: f }, k) => ({
+  const drawings = DRAWINGS.map(({ size }, k) => ({
     drawing: { value: maps[k] },
     drawingSize: { value: new THREE.Vector2(...size) },
-    frA: { value: new THREE.Vector4(f[0][0], f[0][1], f[1][0], f[1][1]) },
-    frB: { value: new THREE.Vector4(f[2][0], f[2][1], f[3][0], f[3][1]) },
     src: { value: k },
   }));
 
