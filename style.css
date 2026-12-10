@@ -1,7 +1,10 @@
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300..700;1,300..700&display=swap');
+
 :root {
   --paper: #f3f3f0;
   --ink: #141414;
   --serif: Georgia, serif;
+  --garamond: "Cormorant Garamond", Georgia, serif;
   --halo: 0 0 6px var(--paper), 0 0 2px var(--paper);
 }
 
@@ -52,7 +55,7 @@ canvas {
 .label {
   transform: translate(-50%, -100%);
   max-width: min(420px, 70vw);
-  font: italic 18px var(--serif);
+  font: italic 600 21px var(--garamond);
 }
 .label.muffled {
   text-shadow: none;
@@ -70,7 +73,7 @@ canvas {
   bottom: 10%;
   transform: translateX(-50%);
   max-width: 80vw;
-  font: italic 22px var(--serif);
+  font: 600 26px var(--garamond);
   opacity: 0;
   transition: opacity 1.2s;
 }
@@ -91,11 +94,11 @@ canvas {
   padding: 12px 14px;
   background: var(--paper);
   border: 1px solid var(--ink);
-  font: 15px/1.45 var(--serif);
+  font: 300 18px/1.4 var(--garamond);
 }
 .card h3 {
   margin: 0 0 6px;
-  font: italic 18px var(--serif);
+  font: italic 300 22px var(--garamond);
 }
 .card p {
   margin: 0;
@@ -159,7 +162,7 @@ canvas {
   transform: translate(-50%, -50%);
   max-width: 60vw;
   text-align: center;
-  font: italic 24px var(--serif);
+  font: italic 600 28px var(--garamond);
   color: #fff;
   text-shadow: 0 0 8px rgba(20, 20, 20, .85), 0 0 2px var(--ink);
   opacity: 0;

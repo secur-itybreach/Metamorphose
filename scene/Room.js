@@ -3,49 +3,57 @@ import { ROOM, PAPER_COLOR } from '../config.js';
 import { runFrame } from '../utils.js';
 import { camera } from './Camera.js';
 import { lastPointer } from '../systems/Input.js';
-import { BACK, FRONT, LEFT, RIGHT, TOP, HW, HL, outOf, cutPart, shapePart, pxRoom, loadWalls } from './walls.js';
+import { BACK, FRONT, LEFT, RIGHT, TOP, HW, HL, outOf, cutPart, shapePart, frameOf, pxRoom, loadWalls } from './walls.js';
 import { prop } from './props.js';
 
 const ellipse = (cu, cv, ru, rv, n = 32) =>
   Array.from({ length: n }, (_, i) => [cu + ru * Math.cos(2 * Math.PI * i / n), cv + rv * Math.sin(2 * Math.PI * i / n)]);
 
 const FURNITURE = [
-  { id: 'sofa', views: 'brt', from: TOP, parts: [
-    [1200, 2040, 2150, 2126, 0, 1.05],
-    [1200, 1822, 1275, 2040, 0, 0.80],
-    [2005, 1822, 2150, 2040, 0, 0.80],
-    [1275, 1840, 2005, 2040, 0, 0.66]] },
-  { id: 'sofa', views: 'brt', from: BACK, depth: [-2.01, -1.87],
-    outline: [[240, 1700], [240, 1520], [195, 1420], [185, 1340], [260, 1300], [400, 1260], [550, 1210], [700, 1195], [900, 1230],
-              [1040, 1250], [1100, 1260], [1170, 1310], [1200, 1400], [1210, 1490], [1260, 1540], [1300, 1620], [1310, 1655], [1200, 1700]] },
-  { id: 'sofa', views: 'brt', from: BACK, depth: [-1.58, -1.5], outline: ellipse(125, 1605, 70, 72) },
-  { id: 'bed', views: 'ft', from: TOP, parts: [
-    [829, 68, 1482, 108, 0, 0.89],
-    [835, 108, 1476, 880, 0, 0.50],
-    [835, 875, 1482, 905, 0, 0.56],
-    [815, 860, 870, 915, 0, 0.64],
-    [1450, 855, 1505, 910, 0, 0.64]] },
-  { id: 'bed', views: 'ft', from: TOP, depth: [0.50, 0.62], outline: ellipse(1150, 368, 290, 50) },
-  { id: 'desk', views: 'blt', from: LEFT, parts: [
-    [78, 1324, 1030, 1411, 1.49, HW],
-    [100, 1411, 183, 2095, 1.49, 1.57], [100, 1411, 183, 2095, 2.176, HW],
-    [904, 1411, 991, 2095, 1.49, 1.57], [904, 1411, 991, 2095, 2.176, HW]] },
-  { id: 'chest', views: 'frt', from: FRONT, parts: [
-    [1784, 1218, 2480, 1274, 1.46, HL],
-    [1800, 1274, 2456, 1897, 1.50, HL],
-    ...[[1952, 1346], [2304, 1334], [1940, 1534], [2320, 1526], [1936, 1738], [2308, 1722]].map(([u, v]) => [u - 18, v - 18, u + 18, v + 18, 1.47, 1.50])] },
-  { id: 'clock', views: 'frt', from: FRONT, depth: [2.05, 2.18],
+  { id: 'sofa', views: 'brt', box: [TOP, 1200, 1822, 2150, 2126, 0, 1.41],
+    seen: { [BACK]: [60, 1190, 1310, 2000], [RIGHT]: [2150, 1000, 2901, 2030] },
+    parts: [
+      [TOP, 1200, 2040, 2150, 2126, 0, 1.05],
+      [TOP, 1200, 1822, 1275, 2040, 0, 0.79],
+      [TOP, 2005, 1822, 2150, 2040, 0, 0.79],
+      [TOP, 1275, 1840, 2005, 2040, 0, 0.60]],
+    shapes: [
+      { from: BACK, depth: [-2.01, -1.87],
+        outline: [[240, 1700], [240, 1520], [195, 1420], [185, 1340], [260, 1300], [400, 1260], [550, 1210], [700, 1195], [900, 1230],
+                  [1040, 1250], [1100, 1260], [1170, 1310], [1200, 1400], [1210, 1490], [1260, 1540], [1300, 1620], [1310, 1655], [1200, 1700]] }] },
+  { id: 'bed', views: 'ft', box: [TOP, 815, 68, 1505, 915, 0, 1.10],
+    seen: { [FRONT]: [821, 1180, 1662, 1830] },
+    parts: [
+      [TOP, 829, 68, 1482, 108, 0, 1.10],
+      [TOP, 835, 108, 1476, 880, 0, 0.55],
+      [TOP, 835, 875, 1482, 905, 0, 0.84],
+      [TOP, 815, 860, 870, 915, 0, 0.91],
+      [TOP, 1450, 855, 1505, 910, 0, 0.91]],
+    shapes: [{ from: TOP, depth: [0.55, 0.67], outline: ellipse(1150, 368, 290, 50) }] },
+  { id: 'desk', views: 'blt', box: [LEFT, 78, 1324, 1030, 2095, 1.49, HW],
+    seen: { [LEFT]: [78, 1324, 1030, 2030], [BACK]: [2217, 1362, 2908, 2054], [TOP]: [0, 1289, 368, 2159] },
+    parts: [
+      [LEFT, 78, 1324, 1030, 1411, 1.49, HW],
+      [LEFT, 100, 1411, 183, 2030, 1.49, 1.57], [LEFT, 100, 1411, 183, 2030, 2.176, HW],
+      [LEFT, 904, 1411, 991, 2030, 1.49, 1.57], [LEFT, 904, 1411, 991, 2030, 2.176, HW]] },
+  { id: 'chest', views: 'frt', box: [FRONT, 1784, 1218, 2480, 1897, 1.46, HL],
+    seen: { [FRONT]: [1784, 1218, 2480, 1870], [RIGHT]: [0, 1267, 705, 2010], [TOP]: [1505, 65, 2105, 390] },
+    parts: [
+      [FRONT, 1784, 1218, 2480, 1274, 1.46, HL],
+      [FRONT, 1800, 1274, 2456, 1870, 1.50, HL]] },
+  { id: 'clock', views: 'frt', shapes: [{ from: FRONT, depth: [2.05, 2.18],
     outline: [[2042, 1218], [2044, 1110], [2031, 1091], [2026, 1068], [2031, 1045], [2044, 1026], [2063, 1013], [2086, 1008],
-              [2109, 1013], [2128, 1026], [2141, 1045], [2146, 1068], [2141, 1091], [2128, 1110], [2126, 1218]] },
-  { id: 'window', wall: BACK, from: BACK, parts: [
-    [1150, 450, 1730, 1020, ...outOf(BACK, 0.03)],
-    [915, 362, 1905, 412, ...outOf(BACK, 0.06)],
-    [975, 405, 1168, 1085, ...outOf(BACK, 0.08)],
-    [1712, 405, 1900, 1080, ...outOf(BACK, 0.08)]] },
-  { id: 'frame', wall: LEFT, from: LEFT, parts: [[372, 652, 663, 1052, ...outOf(LEFT, 0.03)]] },
+              [2109, 1013], [2128, 1026], [2141, 1045], [2146, 1068], [2141, 1091], [2128, 1110], [2126, 1218]] }] },
+  { id: 'window', wall: BACK, parts: [
+    [BACK, 1150, 450, 1730, 1020, ...outOf(BACK, 0.03)],
+    [BACK, 915, 362, 1905, 412, ...outOf(BACK, 0.06)],
+    [BACK, 975, 405, 1168, 1085, ...outOf(BACK, 0.08)],
+    [BACK, 1712, 405, 1900, 1080, ...outOf(BACK, 0.08)]] },
+  { id: 'frame', wall: LEFT, parts: [[LEFT, 372, 652, 663, 1052, ...outOf(LEFT, 0.03)]] },
 ];
-
 const MASKS = [
+  [BACK, 0, 1120, 900, 2137, 0, -1000, 0, 60, 0, 0],
+  [BACK, 700, 1120, 1500, 2137, 690, 0, 200, 80, 150, 0],
   [BACK, 2190, 1335, 2935, 1480, 0, -180, 30, 30, 30, 0],
   [BACK, 2195, 1470, 2375, 2200, -180, 0, 30, 0, 30, 0],
   [BACK, 2770, 1470, 2930, 2200, -150, 0, 30, 0, 30, 0],
@@ -72,9 +80,9 @@ const DOORS = [
     { rect: [1545, 435, 2305, 2095], handle: [2100, 1140, 2250, 1330], hinge: 'left' }] },
   { name: 'salon', wall: RIGHT, leaves: [
     { rect: [940, 380, 1508, 2036], handle: [1430, 1085, 1475, 1225], hinge: 'left' },
-    { rect: [1508, 380, 2030, 2036], handle: [1520, 1085, 1565, 1225], fixed: true }] },
+    { rect: [1508, 380, 2030, 2036], fixed: true }] },
 ];
-const LEAF_DEPTH = 0.035, HANDLE_DEPTH = 0.07, HOLE_COLOR = 0x0b0b0b;
+const LEAF_DEPTH = 0.035, HOLE_COLOR = 0x0b0b0b;
 
 const WINDOW_GLASS = [1165, 470, 1722, 1008], WINDOW_SPLIT = 1432;
 const FACADE_MASKS = [
@@ -134,21 +142,20 @@ class Room {
     this.addOutside();
   }
 
-  place(parent, parentToRoom, k, part, vis){
+  place(parent, parentToRoom, part, vis){
     const geo = part.geo.applyMatrix4(parentToRoom.clone().invert());
     geo.computeBoundingBox();
     const center = geo.boundingBox.getCenter(new THREE.Vector3());
     geo.translate(-center.x, -center.y, -center.z);
-    const material = this.walls.partMaterial(k, part, vis);
+    const material = this.walls.partMaterial(part, vis);
     material.uniforms.rest.value.multiplyMatrices(parentToRoom, new THREE.Matrix4().makeTranslation(center.x, center.y, center.z));
     const mesh = new THREE.Mesh(geo, material);
     mesh.position.copy(center);
     parent.add(mesh);
-    this.walls.trace(mesh, k, part);
     return mesh;
   }
 
-  addFurniture({ id, views = '', wall, from, parts, outline, depth }){
+  addFurniture({ id, views = '', wall, box, seen, parts = [], shapes = [] }){
     if (!this.objects[id]){
       const group = new THREE.Group();
       group.name = id;
@@ -156,8 +163,11 @@ class Room {
       this.objects[id] = group;
     }
     const vis = { value: 1 };
-    const cut = parts ? parts.map(p => cutPart(from, p)) : [shapePart(from, outline, depth)];
-    const meshes = cut.map(part => this.place(this.objects[id], IDENTITY, from, part, vis));
+    const frame = box && frameOf(box, seen);
+    const cut = [
+      ...parts.map(([k, ...rect]) => cutPart(k, rect, frame)),
+      ...shapes.map(({ from, outline, depth }) => shapePart(from, outline, depth, frame))];
+    const meshes = cut.map(part => this.place(this.objects[id], IDENTITY, part, vis));
     this.pieces.push({ id, views, wall, vis, meshes });
   }
 
@@ -204,7 +214,6 @@ class Room {
     let hinge = null, handle = null, swing = 1;
     for (const leaf of leaves){
       const panel = cutPart(k, [...leaf.rect, ...outOf(k, LEAF_DEPTH)]);
-      const knob = cutPart(k, [...leaf.handle, ...outOf(k, HANDLE_DEPTH)]);
       let parent = door, parentToRoom = doorToRoom;
       if (!leaf.fixed){
         const span = panel.geo.clone().applyMatrix4(doorToRoom.clone().invert());
@@ -217,9 +226,13 @@ class Room {
         parent = hinge;
         parentToRoom = doorToRoom.clone().multiply(hinge.matrix);
       }
-      this.place(parent, parentToRoom, k, panel, vis);
-      const knobMesh = this.place(parent, parentToRoom, k, knob, vis);
-      if (!leaf.fixed) handle = knobMesh;
+      this.place(parent, parentToRoom, panel, vis);
+      if (!leaf.fixed){
+        const [u0, v0, u1, v1] = leaf.handle, [along, y] = pxRoom(k, (u0 + u1) / 2, (v0 + v1) / 2);
+        handle = new THREE.Object3D();
+        handle.position.copy(onWall(k, along, y).applyMatrix4(parentToRoom.clone().invert()));
+        parent.add(handle);
+      }
     }
 
     door.userData = { name, hinge, hole, handle, swing, width: to - from, height, wall: k };
@@ -241,7 +254,7 @@ class Room {
       hinge.position.set(side > 0 ? part.lo[0] : part.hi[0], 0, front);
       hinge.updateMatrix();
       group.add(hinge);
-      this.place(hinge, hinge.matrix.clone(), BACK, part, vis);
+      this.place(hinge, hinge.matrix.clone(), part, vis);
       return { hinge, side, part };
     });
 

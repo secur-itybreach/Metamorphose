@@ -4,7 +4,7 @@ import { ease, clamp01, clock, onFrame } from '../utils.js';
 import { pointer } from '../systems/Input.js';
 
 const GAZE_FADE_DEPTH = 0.5;
-const EYE = [0, 0.8, -1.85];
+const EYE = [0, 1.05, -1.85];
 const FOCUS_TIME = 1.1;
 const MIN_NEAR = 0.01;
 

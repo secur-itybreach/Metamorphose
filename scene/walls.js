@@ -12,44 +12,44 @@ const DRAWINGS = [
   { file: 'Walls-right.jpeg', size: [2901, 2036] },
   { file: 'Walls-top.jpeg',   size: [2177, 2159] },
 ];
+const CEILING = 'Walls-ceiling.jpeg';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
-export function pxRoom(k, u, v){
-  const [w, h] = DRAWINGS[k].size, s = u / w, t = v / h, y = (1 - t) * ROOM.H;
-  if (k === BACK) return [-HW + s * ROOM.W, y];
-  if (k === FRONT) return [HW - s * ROOM.W, y];
-  if (k === LEFT) return [-HL + s * ROOM.L, y];
-  if (k === RIGHT) return [HL - s * ROOM.L, y];
-  return [HW - s * ROOM.W, HL - t * ROOM.L];
+const PLANE = [[0, 1], [0, 1], [2, 1], [2, 1], [0, 2]];
+const MIRRORED = [false, true, false, true, true];
+const ROOM_FRAME = { lo: [-HW, 0, -HL], hi: [HW, ROOM.H, HL], seen: DRAWINGS.map(({ size }) => [0, 0, ...size]) };
+
+export function pxRoom(k, u, v, frame = ROOM_FRAME){
+  const [u0, v0, u1, v1] = frame.seen[k], s = (u - u0) / (u1 - u0), t = (v - v0) / (v1 - v0), [a, b] = PLANE[k];
+  return [lerp(frame.lo[a], frame.hi[a], MIRRORED[k] ? 1 - s : s), lerp(frame.lo[b], frame.hi[b], 1 - t)];
 }
+
+function extent(k, [u0, v0, u1, v1, d0, d1], frame){
+  const a = pxRoom(k, u0, v0, frame), b = pxRoom(k, u1, v1, frame), [p, q] = PLANE[k], r = 3 - p - q, lo = [], hi = [];
+  [lo[p], hi[p]] = [Math.min(a[0], b[0]), Math.max(a[0], b[0])];
+  [lo[q], hi[q]] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])];
+  [lo[r], hi[r]] = [Math.min(d0, d1), Math.max(d0, d1)];
+  return { lo, hi };
+}
+
+export const frameOf = ([k, ...box], seen = {}) => ({ ...extent(k, box, ROOM_FRAME), seen: { [k]: box.slice(0, 4), ...seen } });
 
 export const outOf = (k, depth) =>
   k === BACK ? [-HL, -HL + depth] : k === FRONT ? [HL - depth, HL] : k === LEFT ? [HW - depth, HW] : [-HW, -HW + depth];
 
-function boxPart(b){
-  const lo = [Math.min(b[0], b[3]), Math.min(b[1], b[4]), Math.min(b[2], b[5])];
-  const hi = [Math.max(b[0], b[3]), Math.max(b[1], b[4]), Math.max(b[2], b[5])];
-  const geo = new THREE.BoxGeometry(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
-    .translate((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
-  return { geo, lo, hi };
-}
-
 const axisOf = k => k === TOP ? 'y' : k === LEFT || k === RIGHT ? 'x' : 'z';
 
-export function cutPart(k, [u0, v0, u1, v1, d0, d1]){
-  const a = pxRoom(k, u0, v0), b = pxRoom(k, u1, v1);
-  const h0 = Math.min(a[0], b[0]), h1 = Math.max(a[0], b[0]), w0 = Math.min(a[1], b[1]), w1 = Math.max(a[1], b[1]);
-  const part = k === TOP ? boxPart([h0, d0, w0, h1, d1, w1])
-             : k === BACK || k === FRONT ? boxPart([h0, w0, d0, h1, w1, d1])
-             : boxPart([d0, w0, h0, d1, w1, h1]);
-  part.rect = [u0, v0, u1, v1];
-  return part;
+export function cutPart(k, rect, frame = ROOM_FRAME){
+  const { lo, hi } = extent(k, rect, frame);
+  const geo = new THREE.BoxGeometry(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
+    .translate((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
+  return { geo, lo, hi, k, frame, rect: rect.slice(0, 4) };
 }
 
-export function shapePart(k, outline, depth){
+export function shapePart(k, outline, depth, frame = ROOM_FRAME){
   const axis = axisOf(k);
-  const pts = outline.map(([u, v]) => pxRoom(k, u, v));
+  const pts = outline.map(([u, v]) => pxRoom(k, u, v, frame));
   const shape = new THREE.Shape(pts.map(p => new THREE.Vector2(axis === 'x' ? -p[0] : p[0], axis === 'y' ? -p[1] : p[1])));
   const geo = new THREE.ExtrudeGeometry(shape, { depth: depth[1] - depth[0], bevelEnabled: false, curveSegments: 24 });
   const m = new THREE.Matrix4();
@@ -58,7 +58,7 @@ export function shapePart(k, outline, depth){
   else m.set(1, 0, 0, 0, 0, 0, 1, depth[0], 0, -1, 0, 0, 0, 0, 0, 1);
   geo.applyMatrix4(m);
   geo.computeBoundingBox();
-  return { geo, lo: geo.boundingBox.min.toArray(), hi: geo.boundingBox.max.toArray(), depth, outline };
+  return { geo, lo: geo.boundingBox.min.toArray(), hi: geo.boundingBox.max.toArray(), depth, outline, k, frame };
 }
 
 function pastContour(m, len){
@@ -131,21 +131,26 @@ void main(){
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 
-const drawingChunk = `
+const stChunk = `
+varying vec3 vRoom, vRoomNormal;
+
+vec2 stOf(float c, vec3 q){
+  return c < 0.5 ? vec2(q.x, 1.0 - q.y)
+       : c < 1.5 ? vec2(1.0 - q.x, 1.0 - q.y)
+       : c < 2.5 ? vec2(q.z, 1.0 - q.y)
+       : c < 3.5 ? vec2(1.0 - q.z, 1.0 - q.y)
+       : vec2(1.0 - q.x, 1.0 - q.z);
+}
+`;
+
+const drawingChunk = stChunk + `
 uniform sampler2D drawing;
 uniform vec2 drawingSize;
 uniform vec3 bLo, bHi;
 uniform float src;
-varying vec3 vRoom, vRoomNormal;
 
 vec2 pxOf(vec3 p){
-  vec3 q = clamp((p - bLo) / (bHi - bLo), 0.0, 1.0);
-  vec2 st = src < 0.5 ? vec2(q.x, 1.0 - q.y)
-          : src < 1.5 ? vec2(1.0 - q.x, 1.0 - q.y)
-          : src < 2.5 ? vec2(q.z, 1.0 - q.y)
-          : src < 3.5 ? vec2(1.0 - q.z, 1.0 - q.y)
-          : vec2(1.0 - q.x, 1.0 - q.z);
-  return st * drawingSize;
+  return stOf(src, clamp((p - bLo) / (bHi - bLo), 0.0, 1.0)) * drawingSize;
 }
 
 vec3 sampleAt(vec2 px){
@@ -177,27 +182,51 @@ float bayer2(vec2 a){ a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75)));
 float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }
 `;
 
-const partShader = drawingChunk + DITHER + `
-uniform float vis, inset, shaped, red;
+const partShader = stChunk + DITHER + `
+uniform sampler2D drawings[5];
+uniform vec2 sizes[5];
+uniform vec4 seen[5];
+uniform vec3 fLo, fHi, viewsA, viewsB;
+uniform float from, vis, inset, shaped, red, frontAt;
 uniform vec3 axis, pLo, pHi, paper, ink, redInk;
 uniform vec4 lines;
 uniform vec2 extrRange;
 
+#define TEX(i) texture2D(drawings[i], vec2(px.x / sizes[i].x, 1.0 - px.y / sizes[i].y)).rgb
+vec3 sampleIn(float k, vec2 px){
+  return k < 0.5 ? TEX(0) : k < 1.5 ? TEX(1) : k < 2.5 ? TEX(2) : k < 3.5 ? TEX(3) : TEX(4);
+}
+
+vec2 pxIn(float k, float c, vec3 p){
+  vec4 r = k < 0.5 ? seen[0] : k < 1.5 ? seen[1] : k < 2.5 ? seen[2] : k < 3.5 ? seen[3] : seen[4];
+  return mix(r.xy, r.zw, stOf(c, clamp((p - fLo) / (fHi - fLo), 0.0, 1.0)));
+}
+
+float viewFor(float d){
+  return d < 0.5 ? viewsA.x : d < 1.5 ? viewsA.y : d < 2.5 ? viewsA.z : d < 3.5 ? viewsB.x : d < 4.5 ? viewsB.y : viewsB.z;
+}
+
 void main(){
   if (vis < 0.999 && vis <= bayer4(gl_FragCoord.xy)) discard;
 
-  vec3 n = vRoomNormal, P = vRoom, np = vec3(0.0);
-  float c = dot(n, axis);
-  bool side = abs(c) < 0.5;
-  if (side){
-    np = normalize(n - axis * c);
-    if (shaped > 0.5) P -= np * min(inset, 0.45 * dot(abs(np), pHi - pLo));
-  }
+  vec3 n = vRoomNormal, P = vRoom, a = abs(n);
+  float d = a.y >= max(a.x, a.z) ? (n.y > 0.0 ? 4.0 : 5.0) : a.z >= a.x ? (n.z > 0.0 ? 0.0 : 1.0) : (n.x < 0.0 ? 2.0 : 3.0);
+  float k = viewFor(d), c = dot(n, axis);
+  float shade = abs(floor(d * 0.5) - floor(k * 0.5)) < 0.5 ? 1.0 : n.y > 0.7 ? 0.95 : n.y < -0.7 ? 0.78 : 0.87;
 
-  vec2 px = pxOf(P);
-  if (side && shaped < 0.5){
-    vec2 dp = px - pxOf(P - np * 0.01);
-    if (abs(dp.x) > abs(dp.y)) px.x = dp.x < 0.0 ? lines.x : lines.z; else px.y = dp.y < 0.0 ? lines.y : lines.w;
+  vec2 px;
+  if (k > -0.5) px = pxIn(k, min(d, 4.0), P);
+  else {
+    k = from;
+    vec3 np = normalize(n - axis * c);
+    float back = WRAP * abs(dot(vRoom, axis) - frontAt);
+    if (shaped > 0.5) P -= np * min(inset + back, 0.45 * dot(abs(np), pHi - pLo));
+    px = pxIn(k, k, P);
+    if (shaped < 0.5){
+      vec2 dp = (px - pxIn(k, k, P - np * 0.01)) * 100.0, span = 0.45 * (lines.zw - lines.xy);
+      if (abs(dp.x) > abs(dp.y)) px.x = dp.x < 0.0 ? lines.x + min(-dp.x * back, span.x) : lines.z - min(dp.x * back, span.x);
+      else px.y = dp.y < 0.0 ? lines.y + min(-dp.y * back, span.y) : lines.w - min(dp.y * back, span.y);
+    }
   }
 
   float m;
@@ -210,24 +239,38 @@ void main(){
     m = e.x + e.y + e.z - min(e.x, min(e.y, e.z)) - max(e.x, max(e.y, e.z));
   }
   float edge = 1.0 - smoothstep(0.7, 1.7, m / max(fwidth(m), 1e-5));
-  float shade = !side ? 1.0 : n.y > 0.7 ? 0.95 : n.y < -0.7 ? 0.78 : 0.87;
-  vec3 col = mix(sampleAt(px) * shade, ink, edge * 0.45);
+  vec3 col = mix(sampleIn(k, px) * shade, ink, edge * 0.45);
 
   float dark = 1.0 - dot(col, vec3(0.299, 0.587, 0.114));
   col = mix(col, mix(paper, redInk, clamp(dark * 1.6, 0.0, 1.0)), red);
   gl_FragColor = vec4(col, 1.0);
 }`;
 
+function frontOf({ k, lo, hi, depth }){
+  const far = [BACK, RIGHT, TOP].includes(k) ? 1 : 0;
+  return depth ? depth[far] : [lo, hi][far]['xyz'.indexOf(axisOf(k))];
+}
+
+function faceViews(k, frame){
+  return [0, 1, 2, 3, 4, 5].map(d => {
+    if (frame === ROOM_FRAME) return d >> 1 === k >> 1 ? k : -1;
+    const own = Math.min(d, TOP);
+    return [own, d < TOP ? d ^ 1 : own, BACK, FRONT, LEFT, RIGHT, TOP].find(v => frame.seen[v]);
+  });
+}
+
 export function loadWalls(masks, anisotropy){
   const manager = new THREE.LoadingManager();
   const loader = new THREE.TextureLoader(manager);
-  const maps = DRAWINGS.map(d => {
-    const map = loader.load(FOLDER + d.file);
+  const load = file => {
+    const map = loader.load(FOLDER + file);
     map.minFilter = THREE.LinearMipmapLinearFilter;
     map.magFilter = THREE.LinearFilter;
     map.anisotropy = anisotropy;
     return map;
-  });
+  };
+  const maps = DRAWINGS.map(d => load(d.file));
+  const ceilingMap = load(CEILING);
   const loaded = new Promise((resolve, reject) => {
     manager.onLoad = resolve;
     manager.onError = url => reject(new Error('walls: cannot load ' + url));
@@ -246,18 +289,18 @@ export function loadWalls(masks, anisotropy){
     src: { value: k },
   }));
 
-  const material = (fragmentShader, k, own, side, defines = {}) => new THREE.ShaderMaterial({
+  const material = (fragmentShader, uniforms, side, defines = {}) => new THREE.ShaderMaterial({
     vertexShader, fragmentShader, side, defines,
     extensions: { derivatives: true },
-    uniforms: { ...drawings[k], ...bounds, rest: { value: new THREE.Matrix4() }, ...own },
+    uniforms: { rest: { value: new THREE.Matrix4() }, ...uniforms },
   });
 
-  const wall = (k, list, side) => material(roomShader, k, maskUniforms(list), side, { NM: list.length });
+  const wall = (k, list, side) => material(roomShader, { ...drawings[k], ...bounds, ...maskUniforms(list) }, side, { NM: list.length });
 
   const shell = () => {
     const geo = new THREE.BoxGeometry(ROOM.W, ROOM.H, ROOM.L).translate(0, ROOM.H / 2, 0);
     const inner = k => wall(k, masks, THREE.BackSide);
-    const ceiling = new THREE.MeshBasicMaterial({ color: new THREE.Color(PAPER_COLOR).multiplyScalar(0.96), side: THREE.BackSide });
+    const ceiling = new THREE.MeshBasicMaterial({ map: ceilingMap, side: THREE.BackSide });
     return new THREE.Mesh(geo, [inner(LEFT), inner(RIGHT), ceiling, inner(TOP), inner(FRONT), inner(BACK)]);
   };
 
@@ -269,24 +312,34 @@ export function loadWalls(masks, anisotropy){
     return new THREE.Mesh(geo, wall(BACK, list, THREE.FrontSide));
   };
 
-  const partMaterial = (k, part, vis) => material(partShader, k, {
-    ...colors, vis,
-    red: { value: 0 }, axis: { value: axisVector(k) }, shaped: { value: part.outline ? 1 : 0 },
-    pLo: { value: new THREE.Vector3(...part.lo) }, pHi: { value: new THREE.Vector3(...part.hi) },
-    lines: { value: new THREE.Vector4() }, inset: { value: 0.05 },
-    extrRange: { value: new THREE.Vector2(...(part.depth || [0, 0])) },
-  }, THREE.FrontSide);
-
+  const sizes = DRAWINGS.map(({ size }) => new THREE.Vector2(...size));
   const traced = [];
-  const trace = (mesh, k, part) => traced.push({ mesh, k, part });
+
+  const partMaterial = (part, vis) => {
+    const { k, frame } = part, views = faceViews(k, frame);
+    const made = material(partShader, {
+      ...colors, vis,
+      drawings: { value: maps }, sizes: { value: sizes },
+      seen: { value: DRAWINGS.map((_, i) => new THREE.Vector4(...(frame.seen[i] || [0, 0, 1, 1]))) },
+      fLo: { value: new THREE.Vector3(...frame.lo) }, fHi: { value: new THREE.Vector3(...frame.hi) },
+      viewsA: { value: new THREE.Vector3(...views.slice(0, 3)) }, viewsB: { value: new THREE.Vector3(...views.slice(3)) },
+      from: { value: k }, red: { value: 0 }, axis: { value: axisVector(k) }, shaped: { value: part.outline ? 1 : 0 },
+      pLo: { value: new THREE.Vector3(...part.lo) }, pHi: { value: new THREE.Vector3(...part.hi) },
+      lines: { value: new THREE.Vector4() }, inset: { value: 0.05 },
+      extrRange: { value: new THREE.Vector2(...(part.depth || [0, 0])) },
+      frontAt: { value: frontOf(part) },
+    }, THREE.FrontSide, { WRAP: 0.3 });
+    if (frame === ROOM_FRAME) traced.push({ uniforms: made.uniforms, part });
+    return made;
+  };
 
   const ready = loaded.then(() => {
-    for (const { mesh, k, part } of traced){
-      const img = maps[k].image, u = mesh.material.uniforms;
-      if (part.rect) u.lines.value.set(...sideLines(img, k, part.rect));
-      if (part.outline) u.inset.value = outlineInset(img, k, part.outline);
+    for (const { uniforms, part: { k, rect, outline } } of traced){
+      const img = maps[k].image;
+      if (rect) uniforms.lines.value.set(...sideLines(img, k, rect));
+      if (outline) uniforms.inset.value = outlineInset(img, k, outline);
     }
   });
 
-  return { shell, facade, partMaterial, trace, ready };
+  return { shell, facade, partMaterial, ready };
 }
