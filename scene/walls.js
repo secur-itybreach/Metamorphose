@@ -4,7 +4,7 @@ import { ROOM, PAPER_COLOR, INK_COLOR, RED } from '../config.js';
 export const BACK = 0, FRONT = 1, LEFT = 2, RIGHT = 3, TOP = 4;
 export const HW = ROOM.W / 2, HL = ROOM.L / 2;
 
-const FOLDER = 'assets/walls/';
+const FOLDER = new URL('../assets/walls/', import.meta.url).href;
 const DRAWINGS = [
   { file: 'Walls-back.jpeg',  size: [3011, 2137] },
   { file: 'Walls-front.jpeg', size: [2700, 1897] },

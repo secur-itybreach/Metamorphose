@@ -13,6 +13,8 @@ export function onSkip(fn){
   return () => skippers.delete(fn);
 }
 
+export const skip = () => [...skippers].forEach(fn => fn());
+
 function show(){
   hud.textContent = `debug · ${current}${fast ? ` · ×${FAST_SPEED}` : ''} · → passer · F maintenu : accélérer · ↑ ↓ scène`;
 }
@@ -42,7 +44,7 @@ if (DEBUG){
   show();
 
   addEventListener('keydown', e => {
-    if (e.key === SKIP_KEY && !e.repeat) [...skippers].forEach(fn => fn());
+    if (e.key === SKIP_KEY && !e.repeat) skip();
     else if (e.key.toLowerCase() === FAST_KEY) setFast(true);
     else if (e.key === NEXT_KEY) jump(targets.next);
     else if (e.key === PREVIOUS_KEY) jump(targets.previous);
