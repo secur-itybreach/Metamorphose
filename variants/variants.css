@@ -1,0 +1,109 @@
+.alone-paper, .alone-object, .alone-card {
+  position: fixed;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.alone-paper {
+  inset: 0;
+  background: var(--paper);
+  opacity: 0;
+}
+
+.alone-object {
+  top: 0;
+  left: 0;
+  display: none;
+}
+.alone-object.on {
+  display: block;
+}
+
+.alone-card {
+  top: 7vh;
+  right: 4vw;
+  bottom: 7vh;
+  width: calc(46vw - 4vw);
+  box-sizing: border-box;
+  padding: 6vh 4vw;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  font: 300 clamp(20px, 2vw, 30px)/1.45 var(--garamond);
+  color: var(--ink);
+  opacity: 0;
+  transition: opacity .6s ease-out;
+}
+.alone-card.on {
+  opacity: 1;
+}
+.alone-card h3 {
+  margin: 0 0 .7em;
+  font: italic 300 clamp(40px, 4.2vw, 68px)/1.05 var(--garamond);
+}
+.alone-card p {
+  margin: 0;
+}
+.alone-close {
+  position: absolute;
+  top: 2.5vh;
+  right: 1.8vw;
+  font: 300 34px/1 var(--garamond);
+}
+
+.subtitle .red {
+  color: #b3261e;
+}
+
+.label.seam {
+  transform: translateY(-50%);
+}
+
+.label.curve {
+  transform: none;
+  white-space: pre;
+  max-width: none;
+}
+.label.curve.bent span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 50% 50%;
+}
+
+.label.bubble {
+  transform: none;
+  transform-origin: 0 0;
+  text-shadow: none;
+}
+.label.bubble svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  transform-origin: 0 0;
+}
+.label.bubble path {
+  fill: var(--paper);
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+.label.bubble div {
+  position: absolute;
+  width: max-content;
+  max-width: min(320px, 60vw);
+  padding: 10px 16px;
+  text-align: center;
+}
+
+.label.seam, .label.curve {
+  color: #fff;
+  font: italic 700 30px var(--garamond);
+  text-shadow: none;
+  -webkit-text-stroke: 4px var(--ink);
+  paint-order: stroke fill;
+}

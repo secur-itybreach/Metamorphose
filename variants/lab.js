@@ -10,7 +10,7 @@ const HELP = '← → séquence · ↑ ↓ variante · espace : passer · F main
 const params = new URLSearchParams(location.search);
 const names = Object.keys(sequences);
 const name = names.includes(params.get('s')) ? params.get('s') : names[0];
-const { setup, ...takes } = sequences[name] ?? {};
+const { setup, cut, ...takes } = sequences[name] ?? {};
 const versions = Object.keys(takes);
 const version = versions.includes(params.get('v')) ? params.get('v') : versions[0];
 
@@ -53,7 +53,7 @@ addEventListener('blur', () => setFast(false));
 await room.ready;
 if (name){
   await setup?.();
-  fadeFromBlack(1);
+  fadeFromBlack(cut ? 0 : 1);
   await takes[version]();
   status += ' · fin';
   show();

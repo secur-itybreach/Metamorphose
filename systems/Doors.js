@@ -148,7 +148,7 @@ export async function knock(doorName, html){
   });
 }
 
-async function listen(doorName, html, { ring = false, remind } = {}){
+async function listen(doorName, html, { ring = false, remind, line: show = doorLine } = {}){
   const s = state(doorName);
   await turn(s);
   if (ring){
@@ -157,7 +157,7 @@ async function listen(doorName, html, { ring = false, remind } = {}){
   }
   s.voices++;
   s.focus = 0;
-  const line = doorLine(s.door, html), shownAt = clock(), readFor = readTime(html);
+  const line = show(s.door, html), shownAt = clock(), readFor = readTime(html);
   let sharpAt = null, reminded = false, gone = false, cleared = null, read = null;
   const showing = {
     cleared: new Promise(resolve => cleared = resolve),
