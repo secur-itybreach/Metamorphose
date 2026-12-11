@@ -6,7 +6,7 @@ const SKIP_KEY = 'ArrowRight', FAST_KEY = 'f', PREVIOUS_KEY = 'ArrowUp', NEXT_KE
 const FAST_SPEED = 4;
 
 const skippers = new Set();
-let names = [], current = -1, fast = false, hud = null;
+let current = '', targets = {}, fast = false, hud = null;
 
 export function onSkip(fn){
   skippers.add(fn);
@@ -14,7 +14,7 @@ export function onSkip(fn){
 }
 
 function show(){
-  hud.textContent = `debug · ${names[current] ?? ''}${fast ? ` · ×${FAST_SPEED}` : ''} · → passer · F maintenu : accélérer · ↑ ↓ chapitre`;
+  hud.textContent = `debug · ${current}${fast ? ` · ×${FAST_SPEED}` : ''} · → passer · F maintenu : accélérer · ↑ ↓ scène`;
 }
 
 function setFast(on){
@@ -24,15 +24,14 @@ function setFast(on){
   show();
 }
 
-function jump(i){
-  const name = names[Math.min(names.length - 1, Math.max(0, i))];
+function jump(name){
   if (name) location.search = '?debug&from=' + name;
 }
 
-export function inChapter(name, all){
+export function inChapter(name, { previous, next }){
   if (!DEBUG) return;
-  names = all;
-  current = all.indexOf(name);
+  current = name;
+  targets = { previous, next };
   show();
 }
 
@@ -45,8 +44,8 @@ if (DEBUG){
   addEventListener('keydown', e => {
     if (e.key === SKIP_KEY && !e.repeat) [...skippers].forEach(fn => fn());
     else if (e.key.toLowerCase() === FAST_KEY) setFast(true);
-    else if (e.key === NEXT_KEY) jump(current + 1);
-    else if (e.key === PREVIOUS_KEY) jump(current - 1);
+    else if (e.key === NEXT_KEY) jump(targets.next);
+    else if (e.key === PREVIOUS_KEY) jump(targets.previous);
   });
   addEventListener('keyup', e => { if (e.key.toLowerCase() === FAST_KEY) setFast(false); });
   addEventListener('blur', () => setFast(false));

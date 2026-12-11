@@ -333,14 +333,26 @@ async function ending(){
   await fadeToBlack(END_FADE);
 }
 
-const chapters = [wakeUp, objects, voices, standUp, livingRoomDoor, milk, hiding, meal, walls, furniture, lodgers, concert, ending];
-const from = new URLSearchParams(location.search).get('from');
-const first = Math.max(0, chapters.findIndex(chapter => chapter.name === from));
-const names = chapters.map(chapter => chapter.name);
+const scenes = [
+  [wakeUp, objects, voices, standUp, livingRoomDoor],
+  [milk],
+  [hiding, meal],
+  [walls, furniture],
+  [lodgers, concert, ending],
+];
+const sceneStart = i => scenes[Math.min(scenes.length - 1, Math.max(0, i))][0].name;
+
+async function perform(){
+  const chapters = scenes.flat();
+  const from = new URLSearchParams(location.search).get('from');
+  const first = Math.max(0, chapters.findIndex(chapter => chapter.name === from));
+  if (first > 0) fadeFromBlack(1);
+  for (const chapter of chapters.slice(first)){
+    const scene = scenes.findIndex(group => group.includes(chapter));
+    inChapter(chapter.name, { previous: sceneStart(scene - 1), next: sceneStart(scene + 1) });
+    await chapter();
+  }
+}
 
 await room.ready;
-if (first > 0) fadeFromBlack(1);
-for (const chapter of chapters.slice(first)){
-  inChapter(chapter.name, names);
-  await chapter();
-}
+await perform();
